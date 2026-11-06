@@ -1,0 +1,540 @@
+import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
+import { Engine } from "@babylonjs/core/Engines/engine.js";
+import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
+import { Scene } from "@babylonjs/core/scene.js";
+import type { DepthRenderer } from "@babylonjs/core/Rendering/depthRenderer.js";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator.js";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import type { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial.js";
+import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js";
+import "@babylonjs/core/Meshes/thinInstanceMesh.js";
+import "@babylonjs/core/Culling/ray.js";
+import "@babylonjs/core/Rendering/depthRendererSceneComponent.js";
+
+import { buildTerrain, type TerrainOptions } from "../core/terrain";
+import { DEFAULT_ISLAND_ID, buildableCells, getIsland, islandRadius, type IslandSpec } from "@buhta/shared/island";
+import {
+  COLOR_PRESETS,
+  POLAR_RADIUS,
+  buildFoam,
+  buildWater,
+  createSeabedFadeMaterial,
+  type ColorPresetName,
+  type HorizonMode,
+  type SkyOptions,
+  type TimeMode,
+  type WaterHandle,
+} from "../core/waterSurface";
+import { makeWaves, type OceanParams, type SpectrumSize, type WavePresetName } from "@buhta/shared/ocean";
+import { CombatView } from "./combat";
+import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
+import { cellAt, type Cell } from "@buhta/shared/build";
+import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
+import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
+
+const BUILDING_PREFIX = "building_";
+const BUILDING_DIMS = { width: 1.8, height: 1.2, depth: 0.8 };
+
+export class PreviewScene {
+  readonly engine: Engine;
+  readonly scene: Scene;
+  readonly camera: ArcRotateCamera;
+
+  readonly size: number;
+  readonly plateau: number;
+  readonly segments: number;
+
+  private terrainMesh: Mesh | null = null;
+  private gridMesh: Mesh | null = null;
+  private buildMesh: Mesh | null = null;
+  private water: WaterHandle | null = null;
+  readonly combat: CombatView;
+  private waveName: WavePresetName = "choppy";
+  private spectrumCount: SpectrumSize = 10;
+  private oceanParams: OceanParams = makeWaves("choppy", 10);
+  private foam: Mesh | null = null;
+  private readonly layout = new Layout();
+  private readonly buildingMeshes = new Map<string, Mesh>();
+  private buildingMat: StandardMaterial | null = null;
+  private ghost: Mesh | null = null;
+  private ghostMats: { ok: StandardMaterial; bad: StandardMaterial } | null = null;
+  private session: { id: string | null; anchor: Cell | null; rot: Rotation } | null = null;
+  private readonly pipeline: DefaultRenderingPipeline;
+  private frameDraws = 0;
+  private drawMark = 0;
+  private island: IslandSpec = getIsland(DEFAULT_ISLAND_ID);
+  private readonly depthRenderer: DepthRenderer;
+  private seabed!: Mesh;
+  private seabedFade: ShaderMaterial | null = null;
+  private horizonMode: HorizonMode = "trim";
+  private skyTime: TimeMode = "noon";
+  private colorName: ColorPresetName = "reference";
+  private readonly shadows: ShadowGenerator;
+  private readonly sunDirection = new Vector3(-0.38, -0.72, 0.32).normalize();
+  private gridVisible = true;
+  private buildVisible = false;
+
+  constructor(canvas: HTMLCanvasElement, size: number, plateau: number, segments: number) {
+    this.size = size;
+    this.plateau = plateau;
+    this.segments = segments;
+
+    this.engine = new Engine(canvas, true, {
+      preserveDrawingBuffer: true,
+      stencil: true,
+      antialias: true,
+      adaptToDeviceRatio: true,
+    });
+    this.scene = new Scene(this.engine);
+    this.scene.clearColor = Color4.FromHexString("#9ecfe4ff");
+
+    this.camera = new ArcRotateCamera(
+      "camera",
+      -Math.PI / 2.35,
+      0.95,
+      size * 0.78,
+      new Vector3(0, plateau * 0.45, 0),
+      this.scene,
+    );
+    this.camera.attachControl(canvas, true);
+    this.camera.panningSensibility = 0;
+    this.camera.lowerBetaLimit = 0.34;
+    this.camera.upperBetaLimit = 1.44;
+    this.camera.lowerRadiusLimit = size * 0.22;
+    this.camera.upperRadiusLimit = size * 1.5;
+    this.camera.wheelPrecision = 16;
+    this.camera.wheelDeltaPercentage = 0.02;
+
+    const hemi = new HemisphericLight("hemi", new Vector3(0.15, 1, 0.1), this.scene);
+    hemi.intensity = 0.6;
+    hemi.groundColor = new Color3(0.3, 0.5, 0.56);
+
+    const sun = new DirectionalLight("sun", this.sunDirection, this.scene);
+    sun.position = new Vector3(size * 0.6, size * 1.5, -size * 0.45);
+    sun.intensity = 1.15;
+    sun.shadowMinZ = 1;
+    sun.shadowMaxZ = size * 4;
+
+    this.shadows = new ShadowGenerator(2048, sun);
+    this.shadows.usePoissonSampling = true;
+    this.shadows.bias = 0.003;
+    this.shadows.normalBias = 0.02;
+    this.shadows.darkness = 0.42;
+
+    this.pipeline = new DefaultRenderingPipeline("pipeline", false, this.scene, [this.camera]);
+    this.pipeline.fxaaEnabled = true;
+    this.pipeline.bloomEnabled = true;
+    this.pipeline.bloomThreshold = 0.85;
+    this.pipeline.bloomWeight = 0.18;
+    this.pipeline.bloomKernel = 48;
+
+    this.scene.onAfterRenderObservable.add(() => {
+      const total = this.engine._drawCalls.current;
+      this.frameDraws = total - this.drawMark;
+      this.drawMark = total;
+    });
+
+    this.seabed = this.buildSeabed();
+    this.depthRenderer = this.scene.enableDepthRenderer(this.camera, false, true, undefined, true);
+    this.applyTerrain();
+    this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
+    this.buildWaterSurface();
+    this.buildFoamRing();
+
+    this.combat = new CombatView(this.scene, {
+      params: () => this.oceanParams,
+      time: () => performance.now() / 1000,
+      blocked: (x, z) => this.isBlocked(x, z),
+    });
+
+    this.buildGhost();
+    this.scene.onPointerObservable.add((info) => {
+      if (info.type === PointerEventTypes.POINTERMOVE) this.updateGhost();
+      else if (info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 2) this.cancelSession();
+      else if (info.type === PointerEventTypes.POINTERTAP && (info.event as PointerEvent).button === 0) this.onTap();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "r" || e.key === "R") this.rotateSession();
+      else if (e.key === "Escape") this.cancelSession();
+    });
+
+    this.scene.onBeforeRenderObservable.add(() => {
+      this.water?.update(performance.now() / 1000, this.camera.position);
+      this.combat.update(this.engine.getDeltaTime() / 1000);
+      this.seabedFade?.setVector3("cameraPosition", this.camera.position);
+    });
+
+    this.engine.runRenderLoop(() => this.scene.render());
+    window.addEventListener("resize", () => this.engine.resize());
+  }
+
+  private buildSeabed(): Mesh {
+    let bed: Mesh;
+    if (this.horizonMode === "trim") {
+      bed = MeshBuilder.CreateDisc("seabed", { radius: POLAR_RADIUS * 1.02, tessellation: 160 }, this.scene);
+      bed.rotation.x = Math.PI / 2;
+    } else {
+      const span = this.size * 26;
+      bed = MeshBuilder.CreateGround("seabed", { width: span, height: span }, this.scene);
+    }
+    bed.position.y = -4.6;
+    bed.isPickable = false;
+    bed.alphaIndex = 0;
+
+    if (this.horizonMode === "fade") {
+      this.seabedFade = createSeabedFadeMaterial(this.scene, COLOR_PRESETS[this.colorName].horizon);
+      bed.material = this.seabedFade;
+    } else {
+      const mat = new StandardMaterial("seabedMat", this.scene);
+      mat.diffuseColor = new Color3(0.05, 0.17, 0.24);
+      mat.emissiveColor = new Color3(0.02, 0.08, 0.12);
+      mat.specularColor = Color3.Black();
+      mat.backFaceCulling = false;
+      bed.material = mat;
+    }
+    return bed;
+  }
+
+  private applySeabedHorizon() {
+    const color = this.skyTime === "night"
+      ? new Color3(0.03, 0.05, 0.1)
+      : new Color3(...COLOR_PRESETS[this.colorName].horizon);
+    this.seabedFade?.setColor3("horizonColor", color);
+  }
+
+  setHorizonMode(mode: HorizonMode) {
+    if (mode === this.horizonMode) return;
+    this.horizonMode = mode;
+    this.seabed.material?.dispose();
+    this.seabedFade = null;
+    this.seabed.dispose();
+    this.seabed = this.buildSeabed();
+    this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
+  }
+
+  private buildWaterSurface() {
+    this.water = buildWater(this.scene, this.sunDirection, this.size, this.depthRenderer.getDepthMap(), this.island);
+  }
+
+  setColorPreset(name: ColorPresetName) {
+    this.colorName = name;
+    this.applySeabedHorizon();
+    this.water?.setColorPreset(name);
+  }
+
+  setWavePreset(name: WavePresetName) {
+    this.waveName = name;
+    this.oceanParams = makeWaves(this.waveName, this.spectrumCount);
+    this.water?.setWavePreset(name);
+  }
+
+  setSpectrumSize(count: SpectrumSize) {
+    this.spectrumCount = count;
+    this.oceanParams = makeWaves(this.waveName, this.spectrumCount);
+    this.water?.setSpectrumSize(count);
+  }
+
+  isBlocked(x: number, z: number): boolean {
+    const theta = Math.atan2(z, x);
+    const edge = islandRadius(this.island, theta) * (this.size / 2);
+    return Math.hypot(x, z) < edge + 2.5;
+  }
+
+  setIsland(id: string) {
+    this.island = getIsland(id);
+    this.clearBuildings();
+    this.applyTerrain();
+    this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
+    this.buildFoamRing();
+    this.water?.setIsland(this.island);
+  }
+
+  setSky(patch: Partial<SkyOptions>) {
+    if (patch.time) this.skyTime = patch.time;
+    this.applySeabedHorizon();
+    this.water?.setSky(patch);
+  }
+
+  private buildFoamRing() {
+    this.foam?.dispose();
+    const island = this.island;
+    this.foam = buildFoam(this.scene, this.size, (theta) => islandRadius(island, theta));
+  }
+
+  private applyTerrain() {
+    if (this.terrainMesh) {
+      this.shadows.removeShadowCaster(this.terrainMesh);
+      this.terrainMesh.material?.dispose();
+      this.terrainMesh.dispose();
+    }
+
+    const mat = new StandardMaterial("terrainMat", this.scene);
+    mat.diffuseColor = Color3.White();
+    mat.specularColor = Color3.Black();
+
+    const opts: TerrainOptions = {
+      size: this.size,
+      plateau: this.plateau,
+      segments: this.segments,
+      island: this.island,
+    };
+    const mesh = buildTerrain(this.scene, opts);
+    mesh.material = mat;
+    mesh.receiveShadows = true;
+    this.shadows.addShadowCaster(mesh);
+    this.terrainMesh = mesh;
+
+    this.rebuildGrid();
+    this.rebuildBuildable();
+  }
+
+  private cells() {
+    return buildableCells(this.size, this.island);
+  }
+
+  private rebuildGrid() {
+    this.gridMesh?.dispose();
+    this.gridMesh = null;
+    if (!this.gridVisible) return;
+
+    const half = this.size / 2;
+    const y = this.plateau + 0.008;
+    const cells = this.cells();
+    const segments: Vector3[][] = [];
+    const seen = new Set<string>();
+
+    for (const { i, j } of cells) {
+      const x = i - half;
+      const z = j - half;
+      const left = `v${i}_${j}`;
+      if (!seen.has(left)) {
+        seen.add(left);
+        segments.push([new Vector3(x, y, z), new Vector3(x, y, z + 1)]);
+      }
+      const top = `h${i}_${j}`;
+      if (!seen.has(top)) {
+        seen.add(top);
+        segments.push([new Vector3(x, y, z), new Vector3(x + 1, y, z)]);
+      }
+      const right = `v${i + 1}_${j}`;
+      if (!seen.has(right)) {
+        seen.add(right);
+        segments.push([new Vector3(x + 1, y, z), new Vector3(x + 1, y, z + 1)]);
+      }
+      const bottom = `h${i}_${j + 1}`;
+      if (!seen.has(bottom)) {
+        seen.add(bottom);
+        segments.push([new Vector3(x, y, z + 1), new Vector3(x + 1, y, z + 1)]);
+      }
+    }
+
+    if (!segments.length) return;
+    const lines = MeshBuilder.CreateLineSystem("grid", { lines: segments }, this.scene);
+    lines.color = Color3.White();
+    lines.alpha = 0.15;
+    lines.isPickable = false;
+    this.gridMesh = lines as unknown as Mesh;
+  }
+
+  private rebuildBuildable() {
+    this.buildMesh?.dispose();
+    this.buildMesh = null;
+    if (!this.buildVisible) return;
+
+    const half = this.size / 2;
+    const cells = this.cells();
+    if (!cells.length) return;
+
+    const quad = MeshBuilder.CreateGround("buildCell", { width: 0.94, height: 0.94 }, this.scene);
+    const mat = new StandardMaterial("buildMat", this.scene);
+    mat.diffuseColor = Color3.FromHexString("#7BD88F");
+    mat.emissiveColor = Color3.FromHexString("#7BD88F").scale(0.3);
+    mat.alpha = 0.26;
+    mat.backFaceCulling = false;
+    quad.material = mat;
+    quad.isPickable = false;
+
+    const buffer = new Float32Array(cells.length * 16);
+    const one = Vector3.One();
+    const rot = Quaternion.Identity();
+    const pos = new Vector3();
+    let k = 0;
+    for (const { i, j } of cells) {
+      pos.set(i + 0.5 - half, this.plateau + 0.014, j + 0.5 - half);
+      const m = Matrix.Compose(one, rot, pos);
+      for (let p = 0; p < 16; p++) buffer[k++] = m.m[p];
+    }
+    quad.thinInstanceSetBuffer("matrix", buffer, 16, false);
+    this.buildMesh = quad;
+  }
+
+  setGridVisible(visible: boolean) {
+    this.gridVisible = visible;
+    this.rebuildGrid();
+  }
+
+  startNewBuilding() {
+    this.cancelSession();
+    this.session = { id: null, anchor: null, rot: 0 };
+    this.updateGhost();
+  }
+
+  buildingCount(): number {
+    return this.layout.list().length;
+  }
+
+  clearBuildings() {
+    this.cancelSession();
+    for (const mesh of this.buildingMeshes.values()) {
+      this.shadows.removeShadowCaster(mesh);
+      mesh.dispose();
+    }
+    this.buildingMeshes.clear();
+    this.layout.clear();
+  }
+
+  private onTap() {
+    if (this.session) {
+      this.commitSession();
+      return;
+    }
+    const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
+    if (!pick?.hit || !pick.pickedMesh) return;
+    const id = pick.pickedMesh.name.slice(BUILDING_PREFIX.length);
+    const p = this.layout.get(id);
+    if (!p) return;
+    this.session = { id, anchor: p.anchor, rot: p.rot };
+    this.buildingMeshes.get(id)?.setEnabled(false);
+    this.updateGhost();
+  }
+
+  private commitSession() {
+    const s = this.session;
+    if (!s || !s.anchor) return;
+    if (s.id === null) {
+      const id = this.layout.place(s.anchor, s.rot, this.size, this.island);
+      if (id === null) return;
+      this.syncBuilding(id);
+    } else {
+      if (!this.layout.move(s.id, s.anchor, s.rot, this.size, this.island)) return;
+      this.syncBuilding(s.id);
+    }
+    this.session = null;
+    this.ghost?.setEnabled(false);
+  }
+
+  private cancelSession() {
+    const s = this.session;
+    if (!s) return;
+    if (s.id !== null) this.buildingMeshes.get(s.id)?.setEnabled(true);
+    this.session = null;
+    this.ghost?.setEnabled(false);
+  }
+
+  private rotateSession() {
+    if (!this.session) return;
+    this.session.rot = (((this.session.rot + 1) % 4) as Rotation);
+    this.updateGhost();
+  }
+
+  private syncBuilding(id: string) {
+    const p = this.layout.get(id);
+    if (!p) return;
+    let mesh = this.buildingMeshes.get(id);
+    if (!mesh) {
+      mesh = MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, BUILDING_DIMS, this.scene);
+      mesh.material = this.buildingMaterial();
+      this.shadows.addShadowCaster(mesh);
+      this.buildingMeshes.set(id, mesh);
+    }
+    this.placeMesh(mesh, p.anchor, p.rot);
+    mesh.setEnabled(true);
+  }
+
+  private placeMesh(mesh: Mesh, anchor: Cell, rot: Rotation) {
+    const half = this.size / 2;
+    const cells = footprintCells(anchor, rot);
+    let x = 0;
+    let z = 0;
+    for (const c of cells) {
+      x += c.i + 0.5 - half;
+      z += c.j + 0.5 - half;
+    }
+    mesh.position.set(x / cells.length, this.plateau + BUILDING_DIMS.height / 2, z / cells.length);
+    mesh.rotation.y = rot % 2 === 1 ? Math.PI / 2 : 0;
+  }
+
+  private buildingMaterial(): StandardMaterial {
+    if (!this.buildingMat) {
+      this.buildingMat = new StandardMaterial("buildingMat", this.scene);
+      this.buildingMat.diffuseColor = Color3.FromHexString("#C9B79C");
+      this.buildingMat.specularColor = Color3.Black();
+    }
+    return this.buildingMat;
+  }
+
+  private buildGhost() {
+    const ok = new StandardMaterial("ghostOk", this.scene);
+    ok.diffuseColor = Color3.FromHexString("#7BD88F");
+    ok.emissiveColor = Color3.FromHexString("#7BD88F").scale(0.4);
+    ok.alpha = 0.5;
+    const bad = new StandardMaterial("ghostBad", this.scene);
+    bad.diffuseColor = Color3.FromHexString("#E0604F");
+    bad.emissiveColor = Color3.FromHexString("#E0604F").scale(0.4);
+    bad.alpha = 0.5;
+    this.ghostMats = { ok, bad };
+    this.ghost = MeshBuilder.CreateBox("ghost", BUILDING_DIMS, this.scene);
+    this.ghost.material = ok;
+    this.ghost.isPickable = false;
+    this.ghost.setEnabled(false);
+  }
+
+  private pickCell(): Cell | null {
+    const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m === this.terrainMesh);
+    if (!pick?.hit || !pick.pickedPoint) return null;
+    return cellAt(pick.pickedPoint.x, pick.pickedPoint.z, this.size);
+  }
+
+  private updateGhost() {
+    if (!this.session || !this.ghost || !this.ghostMats) return;
+    const cell = this.pickCell();
+    this.session.anchor = cell;
+    if (!cell) {
+      this.ghost.setEnabled(false);
+      return;
+    }
+    const valid = this.layout.canPlace(cell, this.session.rot, this.size, this.island, this.session.id ?? undefined);
+    this.ghost.material = valid ? this.ghostMats.ok : this.ghostMats.bad;
+    this.placeMesh(this.ghost, cell, this.session.rot);
+    this.ghost.setEnabled(true);
+  }
+
+  setBuildableVisible(visible: boolean) {
+    this.buildVisible = visible;
+    this.rebuildBuildable();
+  }
+
+  resetCamera() {
+    this.camera.alpha = -Math.PI / 2.35;
+    this.camera.beta = 0.95;
+    this.camera.radius = this.size * 0.78;
+    this.camera.target.set(0, this.plateau * 0.45, 0);
+  }
+
+  get stats() {
+    const buildable = this.cells().length;
+    return {
+      fps: this.engine.getFps(),
+      drawCalls: this.frameDraws,
+      meshes: this.scene.getActiveMeshes().length,
+      vertices: this.scene.getTotalVertices(),
+      buildable,
+      total: this.size * this.size,
+    };
+  }
+}
