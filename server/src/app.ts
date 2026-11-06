@@ -1,15 +1,31 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyError } from "fastify";
 import type { Redis } from "ioredis";
 import { sql } from "drizzle-orm";
 import type { Db } from "./db";
+import type { Mailer } from "./mailer";
+import { AuthError, createAuthService } from "./auth/service";
+import { registerAuthRoutes } from "./auth/routes";
 
 export interface Deps {
   db: Db;
   redis: Redis;
+  mailer: Mailer;
+  jwtSecret: string;
+  exposeCode: boolean;
 }
 
-export function buildApp({ db, redis }: Deps) {
+export function buildApp({ db, redis, mailer, jwtSecret, exposeCode }: Deps) {
   const app = Fastify({ logger: false });
+
+  app.setErrorHandler((err: FastifyError, _req, reply) => {
+    if (err instanceof AuthError) {
+      return reply.code(err.status).send({ error: err.code });
+    }
+    if (err.validation) {
+      return reply.code(400).send({ error: "invalid_input" });
+    }
+    return reply.code(err.statusCode ?? 500).send({ error: err.statusCode ? err.message : "internal_error" });
+  });
 
   app.get("/health", async (_req, reply) => {
     const checks = {
@@ -20,6 +36,9 @@ export function buildApp({ db, redis }: Deps) {
     reply.code(ok ? 200 : 503);
     return { status: ok ? "ok" : "degraded", checks };
   });
+
+  const auth = createAuthService({ db, redis, mailer, jwtSecret, exposeCode });
+  registerAuthRoutes(app, { auth, db, jwtSecret });
 
   return app;
 }

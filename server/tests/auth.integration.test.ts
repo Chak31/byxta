@@ -1,0 +1,267 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { LightMyRequestResponse } from "fastify";
+import { Redis } from "ioredis";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { buildApp } from "../src/app";
+import { createDb } from "../src/db";
+import { loadConfig } from "../src/config";
+import type { Mailer } from "../src/mailer";
+import { emailCodes } from "../src/schema";
+
+const config = loadConfig();
+const { pool, db } = createDb(config.databaseUrl);
+const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 1, lazyConnect: true });
+
+const sent = new Map<string, { code: string; count: number }>();
+const mailer: Mailer = {
+  async sendCode(to, code) {
+    const prev = sent.get(to);
+    sent.set(to, { code, count: (prev?.count ?? 0) + 1 });
+  },
+};
+
+const app = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: false });
+const appWithDevCode = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: true });
+
+beforeAll(async () => {
+  await redis.connect();
+  await app.ready();
+  await appWithDevCode.ready();
+});
+
+afterAll(async () => {
+  await app.close();
+  await appWithDevCode.close();
+  redis.disconnect();
+  await pool.end();
+});
+
+function freshEmail(): string {
+  return `user-${randomUUID()}@example.test`;
+}
+
+function ip(): string {
+  return `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
+}
+
+async function post(url: string, body: Record<string, unknown>, remoteAddress = ip()): Promise<LightMyRequestResponse> {
+  return await app.inject({ method: "POST", url, payload: body, remoteAddress });
+}
+
+async function register(email: string, password = "correct-horse-battery") {
+  const res = await post("/auth/register", { email, password });
+  expect(res.statusCode).toBe(202);
+  return sent.get(email)!.code;
+}
+
+async function registerAndVerify(email: string, password = "correct-horse-battery") {
+  const code = await register(email, password);
+  const res = await post("/auth/verify", { email, code });
+  expect(res.statusCode).toBe(200);
+  return res.json() as { accessToken: string; refreshToken: string; expiresIn: number };
+}
+
+describe("auth: регистрация и подтверждение", () => {
+  it("регистрация отправляет 6-значный код и не даёт войти до подтверждения", async () => {
+    const email = freshEmail();
+    const code = await register(email);
+    expect(code).toMatch(/^[0-9]{6}$/);
+
+    const login = await post("/auth/login", { email, password: "correct-horse-battery" });
+    expect(login.statusCode).toBe(403);
+    expect(login.json()).toEqual({ error: "email_not_verified" });
+  });
+
+  it("верный код подтверждает почту и выдаёт токены", async () => {
+    const email = freshEmail();
+    const tokens = await registerAndVerify(email);
+    expect(tokens.accessToken.split(".")).toHaveLength(3);
+    expect(tokens.refreshToken.length).toBeGreaterThan(20);
+    expect(tokens.expiresIn).toBe(15 * 60);
+
+    const me = await app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { authorization: `Bearer ${tokens.accessToken}` },
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().email).toBe(email);
+  });
+
+  it("неверный код → 400, после 5 неверных попыток → 429 даже с верным кодом", async () => {
+    const email = freshEmail();
+    const code = await register(email);
+    const wrong = code === "000000" ? "111111" : "000000";
+
+    for (let i = 0; i < 5; i++) {
+      const res = await post("/auth/verify", { email, code: wrong });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "invalid_code" });
+    }
+    const blocked = await post("/auth/verify", { email, code });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json()).toEqual({ error: "too_many_attempts" });
+  });
+
+  it("истёкший код не принимается", async () => {
+    const email = freshEmail();
+    const code = await register(email);
+    await db.update(emailCodes).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(emailCodes.email, email));
+    const res = await post("/auth/verify", { email, code });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: "invalid_or_expired_code" });
+  });
+
+  it("повторная отправка кода в течение минуты → 429", async () => {
+    const email = freshEmail();
+    await register(email);
+    const res = await post("/auth/resend", { email });
+    expect(res.statusCode).toBe(429);
+    expect(res.json()).toEqual({ error: "too_many_requests" });
+  });
+
+  it("повторная регистрация уже подтверждённой почты не шлёт код", async () => {
+    const email = freshEmail();
+    await registerAndVerify(email);
+    const before = sent.get(email)!.count;
+    const res = await post("/auth/register", { email, password: "another-password" });
+    expect(res.statusCode).toBe(202);
+    expect(sent.get(email)!.count).toBe(before);
+  });
+});
+
+describe("auth: вход", () => {
+  it("верный пароль → токены, неверный → 401", async () => {
+    const email = freshEmail();
+    await registerAndVerify(email, "correct-horse-battery");
+
+    const ok = await post("/auth/login", { email, password: "correct-horse-battery" });
+    expect(ok.statusCode).toBe(200);
+
+    const bad = await post("/auth/login", { email, password: "wrong-password-value" });
+    expect(bad.statusCode).toBe(401);
+    expect(bad.json()).toEqual({ error: "invalid_credentials" });
+  });
+
+  it("неизвестная почта → 401 с тем же ответом", async () => {
+    const res = await post("/auth/login", { email: freshEmail(), password: "whatever-password" });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: "invalid_credentials" });
+  });
+});
+
+describe("auth: refresh-токены", () => {
+  it("обновление выдаёт новую пару и старый токен больше не работает", async () => {
+    const email = freshEmail();
+    const first = await registerAndVerify(email);
+
+    const rotated = await post("/auth/refresh", { refreshToken: first.refreshToken });
+    expect(rotated.statusCode).toBe(200);
+    const second = rotated.json() as { refreshToken: string };
+    expect(second.refreshToken).not.toBe(first.refreshToken);
+
+    const reused = await post("/auth/refresh", { refreshToken: first.refreshToken });
+    expect(reused.statusCode).toBe(401);
+  });
+
+  it("повторное использование старого токена отзывает всю цепочку", async () => {
+    const email = freshEmail();
+    const first = await registerAndVerify(email);
+    const rotated = (await post("/auth/refresh", { refreshToken: first.refreshToken })).json() as {
+      refreshToken: string;
+    };
+
+    await post("/auth/refresh", { refreshToken: first.refreshToken });
+
+    const afterTheft = await post("/auth/refresh", { refreshToken: rotated.refreshToken });
+    expect(afterTheft.statusCode).toBe(401);
+  });
+
+  it("неизвестный токен → 401", async () => {
+    const res = await post("/auth/refresh", { refreshToken: "not-a-real-token-value-xxxxxxxx" });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe("auth: валидация", () => {
+  it("некорректный email и короткий пароль → 400", async () => {
+    const badEmail = await post("/auth/register", { email: "not-an-email", password: "long-enough-pass" });
+    expect(badEmail.statusCode).toBe(400);
+    const shortPass = await post("/auth/register", { email: freshEmail(), password: "short" });
+    expect(shortPass.statusCode).toBe(400);
+  });
+
+  it("/auth/me без токена → 401", async () => {
+    const res = await app.inject({ method: "GET", url: "/auth/me" });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe("auth: dev-режим кода", () => {
+  it("с DEV_EXPOSE_CODE код возвращается в ответе регистрации и подходит для подтверждения", async () => {
+    const email = freshEmail();
+    const res = await appWithDevCode.inject({
+      method: "POST",
+      url: "/auth/register",
+      payload: { email, password: "correct-horse-battery" },
+      remoteAddress: ip(),
+    });
+    expect(res.statusCode).toBe(202);
+    const devCode = res.json().devCode as string;
+    expect(devCode).toMatch(/^[0-9]{6}$/);
+    expect(devCode).toBe(sent.get(email)!.code);
+  });
+
+  it("без DEV_EXPOSE_CODE код в ответе не возвращается", async () => {
+    const res = await post("/auth/register", { email: freshEmail(), password: "correct-horse-battery" });
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ status: "code_sent" });
+  });
+});
+
+describe("остров игрока", () => {
+  it("выбор одного из 4 островов сохраняется и виден в /auth/me", async () => {
+    const email = freshEmail();
+    const tokens = await registerAndVerify(email);
+    const auth = { authorization: `Bearer ${tokens.accessToken}` };
+
+    const put = await app.inject({ method: "PUT", url: "/me/island", headers: auth, payload: { islandId: "twin" } });
+    expect(put.statusCode).toBe(200);
+    expect(put.json()).toEqual({ islandId: "twin" });
+
+    const me = await app.inject({ method: "GET", url: "/auth/me", headers: auth });
+    expect(me.json().islandId).toBe("twin");
+  });
+
+  it("второй выбор острова → 409, остров не меняется", async () => {
+    const email = freshEmail();
+    const tokens = await registerAndVerify(email);
+    const auth = { authorization: `Bearer ${tokens.accessToken}` };
+    await app.inject({ method: "PUT", url: "/me/island", headers: auth, payload: { islandId: "classic" } });
+
+    const again = await app.inject({ method: "PUT", url: "/me/island", headers: auth, payload: { islandId: "rocky" } });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toEqual({ error: "island_already_chosen" });
+
+    const me = await app.inject({ method: "GET", url: "/auth/me", headers: auth });
+    expect(me.json().islandId).toBe("classic");
+  });
+
+  it("остров вне списка доступных (например, shop) → 400", async () => {
+    const email = freshEmail();
+    const tokens = await registerAndVerify(email);
+    const res = await app.inject({
+      method: "PUT",
+      url: "/me/island",
+      headers: { authorization: `Bearer ${tokens.accessToken}` },
+      payload: { islandId: "mountain" },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("без токена → 401", async () => {
+    const res = await app.inject({ method: "PUT", url: "/me/island", payload: { islandId: "classic" } });
+    expect(res.statusCode).toBe(401);
+  });
+});

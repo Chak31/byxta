@@ -2,12 +2,19 @@ import { Redis } from "ioredis";
 import { buildApp } from "./app";
 import { createDb } from "./db";
 import { loadConfig } from "./config";
+import { createMailer } from "./mailer";
 
 const config = loadConfig();
 const { pool, db } = createDb(config.databaseUrl);
 const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 1 });
 redis.on("error", (err) => console.error("redis error:", String(err)));
-const app = buildApp({ db, redis });
+const app = buildApp({
+  db,
+  redis,
+  mailer: createMailer(config),
+  jwtSecret: config.jwtSecret,
+  exposeCode: config.exposeCode,
+});
 
 const shutdown = async () => {
   await app.close();

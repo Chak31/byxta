@@ -1,0 +1,123 @@
+import type { FastifyInstance } from "fastify";
+import { eq } from "drizzle-orm";
+import { PREVIEW_ISLANDS } from "@buhta/shared/island";
+import type { Db } from "../db";
+import { users } from "../schema";
+import { AuthError, type AuthService } from "./service";
+import { verifyAccessToken } from "./tokens";
+
+const emailSchema = { type: "string", maxLength: 254, pattern: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" };
+const passwordSchema = { type: "string", minLength: 8, maxLength: 200 };
+const codeSchema = { type: "string", pattern: "^[0-9]{6}$" };
+const islandIds = PREVIEW_ISLANDS.map((i) => i.id);
+
+export function registerAuthRoutes(app: FastifyInstance, deps: { auth: AuthService; db: Db; jwtSecret: string }) {
+  const { auth, db, jwtSecret } = deps;
+  const normalize = (email: string) => email.trim().toLowerCase();
+
+  async function currentUserId(authorization: string | undefined): Promise<string> {
+    const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
+    const userId = token ? await verifyAccessToken(token, jwtSecret) : null;
+    if (!userId) throw new AuthError(401, "unauthorized");
+    return userId;
+  }
+
+  app.post<{ Body: { email: string; password: string } }>(
+    "/auth/register",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["email", "password"],
+          properties: { email: emailSchema, password: passwordSchema },
+        },
+      },
+    },
+    async (req, reply) => {
+      const sent = await auth.register(normalize(req.body.email), req.body.password, req.ip);
+      return reply.code(202).send({ status: "code_sent", ...sent });
+    },
+  );
+
+  app.post<{ Body: { email: string } }>(
+    "/auth/resend",
+    {
+      schema: { body: { type: "object", required: ["email"], properties: { email: emailSchema } } },
+    },
+    async (req, reply) => {
+      const sent = await auth.resendCode(normalize(req.body.email), req.ip);
+      return reply.code(202).send({ status: "code_sent", ...sent });
+    },
+  );
+
+  app.post<{ Body: { email: string; code: string } }>(
+    "/auth/verify",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["email", "code"],
+          properties: { email: emailSchema, code: codeSchema },
+        },
+      },
+    },
+    async (req) => auth.verifyEmail(normalize(req.body.email), req.body.code),
+  );
+
+  app.post<{ Body: { email: string; password: string } }>(
+    "/auth/login",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["email", "password"],
+          properties: { email: emailSchema, password: { type: "string", minLength: 1, maxLength: 200 } },
+        },
+      },
+    },
+    async (req) => auth.login(normalize(req.body.email), req.body.password),
+  );
+
+  app.post<{ Body: { refreshToken: string } }>(
+    "/auth/refresh",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["refreshToken"],
+          properties: { refreshToken: { type: "string", minLength: 1, maxLength: 200 } },
+        },
+      },
+    },
+    async (req) => auth.refresh(req.body.refreshToken),
+  );
+
+  app.get("/auth/me", async (req) => {
+    const userId = await currentUserId(req.headers.authorization);
+    const [user] = await db
+      .select({ id: users.id, email: users.email, islandId: users.islandId })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!user) throw new AuthError(401, "unauthorized");
+    return user;
+  });
+
+  app.put<{ Body: { islandId: string } }>(
+    "/me/island",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["islandId"],
+          properties: { islandId: { type: "string", enum: islandIds } },
+        },
+      },
+    },
+    async (req) => {
+      const userId = await currentUserId(req.headers.authorization);
+      await auth.setIsland(userId, req.body.islandId);
+      return { islandId: req.body.islandId };
+    },
+  );
+}

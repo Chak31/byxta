@@ -1,0 +1,1 @@
+ALTER TABLE "app"."users" ADD COLUMN "island_id" text;

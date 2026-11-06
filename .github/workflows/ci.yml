@@ -48,6 +48,10 @@ jobs:
     env:
       DATABASE_URL: postgres://buhta:buhta@localhost:5432/buhta
       REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-only-secret-not-used-in-production-0123456789
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1025"
+      SMTP_FROM: noreply@buhta.test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
