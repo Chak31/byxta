@@ -36,6 +36,7 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
+import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
 
 const BUILDING_PREFIX = "building_";
 const BUILDING_DIMS = { width: 1.8, height: 1.2, depth: 0.8 };
@@ -129,12 +130,20 @@ export class PreviewScene {
     this.shadows.normalBias = 0.02;
     this.shadows.darkness = 0.42;
 
-    this.pipeline = new DefaultRenderingPipeline("pipeline", false, this.scene, [this.camera]);
+    // HDR нужен, чтобы яркие значения не обрезались до тонмаппинга.
+    this.pipeline = new DefaultRenderingPipeline("pipeline", true, this.scene, [this.camera]);
     this.pipeline.fxaaEnabled = true;
     this.pipeline.bloomEnabled = true;
-    this.pipeline.bloomThreshold = 0.85;
-    this.pipeline.bloomWeight = 0.18;
+    this.pipeline.bloomThreshold = 1.0;
+    this.pipeline.bloomWeight = 0.1;
     this.pipeline.bloomKernel = 48;
+
+    // Без тонмаппинга всё ярче белого просто срезалось в белый: небо, вода и диск солнца сливались.
+    this.pipeline.imageProcessingEnabled = true;
+    this.pipeline.imageProcessing.toneMappingEnabled = true;
+    this.pipeline.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+    this.pipeline.imageProcessing.exposure = 0.9;
+    this.pipeline.imageProcessing.contrast = 1.05;
 
     this.scene.onAfterRenderObservable.add(() => {
       const total = this.engine._drawCalls.current;
@@ -617,14 +626,17 @@ export class PreviewScene {
 
   /** Кадр «солнце в объективе»: камера смотрит на закат, блик идёт дорожкой к острову. */
   setHeroCamera() {
-    this.camera.alpha = Math.PI / 2 + 0.18;
-    this.camera.beta = 1.31;
+    // Камера почти на уровне воды. Угол подобран замером: при alpha = pi/2 солнце
+    // уходит за карточку входа справа, а при 1.32 оно встаёт левее центра кадра,
+    // и дорожка блика идёт по воде к острову.
+    this.camera.alpha = 1.32;
+    this.camera.beta = 1.545;
     this.camera.radius = this.size * 0.95;
     this.camera.target.set(0, this.plateau * 0.3, 0);
     this.camera.lowerRadiusLimit = this.size * 0.5;
     this.camera.upperRadiusLimit = this.size * 1.6;
     this.camera.lowerBetaLimit = 0.8;
-    this.camera.upperBetaLimit = 1.46;
+    this.camera.upperBetaLimit = 1.56;
   }
 
   /** Медленный дрейф камеры для экрана входа: живой кадр вместо скриншота. */

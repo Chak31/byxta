@@ -160,13 +160,26 @@ uniform float nightMix;
 vec3 skyAt(vec3 d) {
   float y = clamp(d.y, 0.0, 1.0);
   vec3 sky = mix(horizonColor, zenithColor, pow(y, 0.4));
-  float glow = max(dot(normalize(d), sunTo), 0.0);
-  sky += sunColor * (pow(glow, 900.0) * 3.0 + pow(glow, 12.0) * 0.12);
+
+  vec3 dir = normalize(d);
+  float ang = acos(clamp(dot(dir, sunTo), -1.0, 1.0));
+
+  // Облака считаем до солнца: плотное облако должно перекрывать диск, а не пропускать его.
+  float dens = 0.0;
   if (cloudCover > 0.0 && d.y > 0.01) {
     vec2 uv = d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.012, time * 0.006);
-    float f = fbm(uv);
-    float dens = smoothstep(1.0 - cloudCover, 1.0 - cloudCover + 0.25, f) * smoothstep(0.01, 0.2, d.y);
-    vec3 cloudCol = mix(sky, vec3(1.0), 0.75) * mix(vec3(1.0), sunColor, 0.25);
+    dens = smoothstep(1.0 - cloudCover, 1.0 - cloudCover + 0.25, fbm(uv)) * smoothstep(0.01, 0.2, d.y);
+  }
+
+  // Диск солнца — по углу, около 0.7 градуса, с мягким краем.
+  // Плотные облака приглушают его, но не гасят полностью: сквозь них видно светлое пятно.
+  float disk = smoothstep(0.014, 0.008, ang);
+  float glow = pow(max(dot(dir, sunTo), 0.0), 10.0) * 0.10;
+  float through = 1.0 - dens * 0.38;
+  sky += sunColor * (disk * 9.0 + glow) * through;
+
+  if (dens > 0.0) {
+    vec3 cloudCol = mix(sky, vec3(1.0), 0.62) * mix(vec3(1.0), sunColor, 0.22);
     sky = mix(sky, cloudCol, dens * 0.9);
   }
   if (nightMix > 0.0) {
@@ -344,7 +357,7 @@ void main(void) {
   float distFade = 1.0 - smoothstep(0.35 * fogEnd, 0.7 * fogEnd, vRestDist);
   vec3 H = normalize(sunTo + V);
   float NdH = clamp(dot(N, H), 0.0, 1.0);
-  col += sunColor * (pow(NdH, 500.0) * 2.5 + pow(NdH, 60.0) * 0.12) * distFade * cloudShade;
+  col += sunColor * (pow(NdH, 260.0) * 1.05 + pow(NdH, 34.0) * 0.16) * distFade * cloudShade;
 
   float foamAmount = clamp((foamBias - jac) * foamScale, 0.0, 1.0);
   float breakup = smoothstep(0.35, 0.75, ocNoise(vRest * 1.3 + vec2(time * 0.25, -time * 0.18)));
