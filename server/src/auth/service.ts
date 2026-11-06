@@ -5,14 +5,16 @@ import type { Redis } from "ioredis";
 import type { Db } from "../db";
 import type { Mailer } from "../mailer";
 import { countWithin, takeSlot } from "../ratelimit";
-import { emailCodes, refreshTokens, users } from "../schema";
+import { emailCodes, passwordResets, refreshTokens, users } from "../schema";
 import {
   ACCESS_TTL_SECONDS,
   REFRESH_TTL_SECONDS,
   hashCode,
   hashRefreshToken,
+  hashResetToken,
   newCode,
   newRefreshToken,
+  newResetToken,
   signAccessToken,
 } from "./tokens";
 
@@ -20,6 +22,9 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_COOLDOWN_SECONDS = 60;
 const IP_CODES_PER_HOUR = 10;
 const MAX_CODE_ATTEMPTS = 5;
+const RESET_TTL_MS = 60 * 60 * 1000;
+const RESET_COOLDOWN_SECONDS = 60;
+const RESET_IP_PER_HOUR = 10;
 
 export class AuthError extends Error {
   constructor(
@@ -36,6 +41,7 @@ export interface AuthDeps {
   mailer: Mailer;
   jwtSecret: string;
   exposeCode: boolean;
+  webOrigin?: string;
 }
 
 export interface TokenPair {
@@ -54,7 +60,7 @@ function getDummyHash(): Promise<string> {
   return dummyHash;
 }
 
-export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode }: AuthDeps) {
+export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, webOrigin = "http://localhost:5173" }: AuthDeps) {
   async function findUser(email: string) {
     const [row] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     return row;
@@ -179,6 +185,59 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode }: 
         throw new AuthError(401, "invalid_refresh_token");
       }
       return issueTokens(rotated.userId, rotated.familyId);
+    },
+
+    async requestPasswordReset(email: string, ip: string): Promise<CodeSent> {
+      const ipCount = await countWithin(redis, `rl:ip:${ip}:reset`, 3600);
+      if (ipCount > RESET_IP_PER_HOUR) throw new AuthError(429, "too_many_requests");
+
+      const user = await findUser(email);
+      if (!user) return {};
+
+      const free = await takeSlot(redis, `rl:email:${email}:reset`, RESET_COOLDOWN_SECONDS);
+      if (!free) throw new AuthError(429, "too_many_requests");
+
+      const token = newResetToken();
+      await db.transaction(async (tx) => {
+        await tx.delete(passwordResets).where(eq(passwordResets.email, email));
+        await tx.insert(passwordResets).values({
+          email,
+          tokenHash: hashResetToken(token),
+          expiresAt: new Date(Date.now() + RESET_TTL_MS),
+        });
+      });
+      const link = `${webOrigin}/?reset=${encodeURIComponent(token)}`;
+      await mailer.sendPasswordReset(email, link);
+      return exposeCode ? { devCode: token } : {};
+    },
+
+    async resetPassword(token: string, password: string): Promise<void> {
+      const tokenHash = hashResetToken(token);
+      const now = new Date();
+      const [row] = await db
+        .select()
+        .from(passwordResets)
+        .where(eq(passwordResets.tokenHash, tokenHash))
+        .limit(1);
+      if (!row || row.usedAt || row.expiresAt.getTime() < now.getTime()) {
+        throw new AuthError(400, "invalid_reset_token");
+      }
+
+      const user = await findUser(row.email);
+      if (!user) throw new AuthError(400, "invalid_reset_token");
+      const passwordHash = await argon2.hash(password);
+
+      await db.transaction(async (tx) => {
+        await tx.update(passwordResets).set({ usedAt: now }).where(eq(passwordResets.id, row.id));
+        await tx
+          .update(users)
+          .set({ passwordHash, emailVerifiedAt: user.emailVerifiedAt ?? now })
+          .where(eq(users.id, user.id));
+        await tx
+          .update(refreshTokens)
+          .set({ revokedAt: now })
+          .where(and(eq(refreshTokens.userId, user.id), isNull(refreshTokens.revokedAt)));
+      });
     },
 
     async setIsland(userId: string, islandId: string): Promise<void> {

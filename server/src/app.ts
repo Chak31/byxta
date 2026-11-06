@@ -12,9 +12,10 @@ export interface Deps {
   mailer: Mailer;
   jwtSecret: string;
   exposeCode: boolean;
+  webOrigin?: string;
 }
 
-export function buildApp({ db, redis, mailer, jwtSecret, exposeCode }: Deps) {
+export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }: Deps) {
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((err: FastifyError, _req, reply) => {
@@ -37,7 +38,7 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode }: Deps) {
     return { status: ok ? "ok" : "degraded", checks };
   });
 
-  const auth = createAuthService({ db, redis, mailer, jwtSecret, exposeCode });
+  const auth = createAuthService({ db, redis, mailer, jwtSecret, exposeCode, webOrigin });
   registerAuthRoutes(app, { auth, db, jwtSecret });
 
   return app;

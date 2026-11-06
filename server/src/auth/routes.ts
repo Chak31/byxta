@@ -92,6 +92,37 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { auth: AuthServi
     async (req) => auth.refresh(req.body.refreshToken),
   );
 
+  app.post<{ Body: { email: string } }>(
+    "/auth/forgot",
+    {
+      schema: { body: { type: "object", required: ["email"], properties: { email: emailSchema } } },
+    },
+    async (req, reply) => {
+      const sent = await auth.requestPasswordReset(normalize(req.body.email), req.ip);
+      return reply.code(202).send({ status: "reset_sent", ...sent });
+    },
+  );
+
+  app.post<{ Body: { token: string; password: string } }>(
+    "/auth/reset",
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["token", "password"],
+          properties: {
+            token: { type: "string", minLength: 10, maxLength: 200 },
+            password: passwordSchema,
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      await auth.resetPassword(req.body.token, req.body.password);
+      return reply.code(204).send();
+    },
+  );
+
   app.get("/auth/me", async (req) => {
     const userId = await currentUserId(req.headers.authorization);
     const [user] = await db

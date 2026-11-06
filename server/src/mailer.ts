@@ -3,6 +3,7 @@ import type { Config } from "./config";
 
 export interface Mailer {
   sendCode(to: string, code: string): Promise<void>;
+  sendPasswordReset(to: string, link: string): Promise<void>;
 }
 
 export function createMailer(config: Config): Mailer {
@@ -10,6 +11,9 @@ export function createMailer(config: Config): Mailer {
     return {
       async sendCode(to, code) {
         console.log(`[dev mail] to=${to} code=${code}`);
+      },
+      async sendPasswordReset(to, link) {
+        console.log(`[dev mail] to=${to} reset=${link}`);
       },
     };
   }
@@ -27,6 +31,14 @@ export function createMailer(config: Config): Mailer {
         to,
         subject: "Код подтверждения Бухты",
         text: `Ваш код подтверждения: ${code}\nКод действителен 10 минут.`,
+      });
+    },
+    async sendPasswordReset(to, link) {
+      await transport.sendMail({
+        from: config.mailFrom,
+        to,
+        subject: "Сброс пароля в Бухте",
+        text: `Ссылка для сброса пароля: ${link}\nСсылка действительна 1 час. Если вы не запрашивали сброс, просто проигнорируйте письмо.`,
       });
     },
   };

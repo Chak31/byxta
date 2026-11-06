@@ -14,6 +14,7 @@ const app = buildApp({
   mailer: createMailer(config),
   jwtSecret: config.jwtSecret,
   exposeCode: config.exposeCode,
+  webOrigin: config.webOrigin,
 });
 
 const shutdown = async () => {

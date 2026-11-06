@@ -37,3 +37,11 @@ export function newCode(): string {
 export function hashCode(code: string, secret: string, email: string): string {
   return createHmac("sha256", secret).update(`${email}:${code}`).digest("hex");
 }
+
+export function newResetToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+export function hashResetToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}

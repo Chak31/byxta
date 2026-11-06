@@ -16,7 +16,7 @@ import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import "@babylonjs/core/Culling/ray.js";
 import "@babylonjs/core/Rendering/depthRendererSceneComponent.js";
 
-import { buildTerrain, type TerrainOptions } from "../core/terrain";
+import { buildTerrain } from "../core/terrain";
 import { DEFAULT_ISLAND_ID, buildableCells, getIsland, islandRadius, type IslandSpec } from "@buhta/shared/island";
 import {
   COLOR_PRESETS,
@@ -50,6 +50,8 @@ export class PreviewScene {
   readonly segments: number;
 
   private terrainMesh: Mesh | null = null;
+  private terrainMat: StandardMaterial | null = null;
+  private readonly terrainCache = new Map<string, Mesh>();
   private gridMesh: Mesh | null = null;
   private buildMesh: Mesh | null = null;
   private water: WaterHandle | null = null;
@@ -76,8 +78,9 @@ export class PreviewScene {
   private colorName: ColorPresetName = "reference";
   private readonly shadows: ShadowGenerator;
   private readonly sunDirection = new Vector3(-0.38, -0.72, 0.32).normalize();
-  private gridVisible = true;
+  private gridVisible = false;
   private buildVisible = false;
+  private showcase = false;
 
   constructor(canvas: HTMLCanvasElement, size: number, plateau: number, segments: number) {
     this.size = size;
@@ -245,6 +248,65 @@ export class PreviewScene {
     return Math.hypot(x, z) < edge + 2.5;
   }
 
+  /**
+   * Режим показа: без корабля, мишени и сетки. Используется на экране выбора острова.
+   * Погода и время фиксированы, чтобы экран выглядел одинаково у всех.
+   */
+  setShowcase(enabled: boolean) {
+    if (this.showcase === enabled) return;
+    this.showcase = enabled;
+    this.combat.setShowcase(enabled);
+    if (enabled) {
+      this.setGridVisible(false);
+      this.setBuildableVisible(false);
+      this.setWavePreset("calm");
+      this.setSpectrumSize(40);
+      this.setColorPreset("turquoise");
+      this.setSky({ time: "sunset", cover: "dense", cloudShadow: true });
+    }
+  }
+
+  /**
+   * Переключение острова с прогревом: все острова собираются один раз и кэшируются,
+   * поэтому переключение — это показать готовый остров, а не строить его с нуля.
+   */
+  warmUpIslands(ids: readonly string[]) {
+    const queue = [...ids];
+    const step = () => {
+      const id = queue.shift();
+      if (!id) return;
+      this.ensureIslandMesh(id);
+      setTimeout(step, 20);
+    };
+    setTimeout(step, 250);
+  }
+
+  private ensureIslandMesh(id: string): Mesh {
+    const cached = this.terrainCache.get(id);
+    if (cached) return cached;
+    const mesh = buildTerrain(this.scene, {
+      size: this.size,
+      plateau: this.plateau,
+      segments: this.segments,
+      island: getIsland(id),
+    });
+    mesh.material = this.terrainMaterial();
+    mesh.receiveShadows = true;
+    mesh.setEnabled(false);
+    this.terrainCache.set(id, mesh);
+    return mesh;
+  }
+
+  private terrainMaterial(): StandardMaterial {
+    if (!this.terrainMat) {
+      const mat = new StandardMaterial("terrainMat", this.scene);
+      mat.diffuseColor = Color3.White();
+      mat.specularColor = Color3.Black();
+      this.terrainMat = mat;
+    }
+    return this.terrainMat;
+  }
+
   setIsland(id: string) {
     this.island = getIsland(id);
     this.clearBuildings();
@@ -267,24 +329,11 @@ export class PreviewScene {
   }
 
   private applyTerrain() {
-    if (this.terrainMesh) {
-      this.shadows.removeShadowCaster(this.terrainMesh);
-      this.terrainMesh.material?.dispose();
-      this.terrainMesh.dispose();
-    }
+    if (this.terrainMesh) this.shadows.removeShadowCaster(this.terrainMesh);
+    for (const mesh of this.terrainCache.values()) mesh.setEnabled(false);
 
-    const mat = new StandardMaterial("terrainMat", this.scene);
-    mat.diffuseColor = Color3.White();
-    mat.specularColor = Color3.Black();
-
-    const opts: TerrainOptions = {
-      size: this.size,
-      plateau: this.plateau,
-      segments: this.segments,
-      island: this.island,
-    };
-    const mesh = buildTerrain(this.scene, opts);
-    mesh.material = mat;
+    const mesh = this.ensureIslandMesh(this.island.id);
+    mesh.setEnabled(true);
     mesh.receiveShadows = true;
     this.shadows.addShadowCaster(mesh);
     this.terrainMesh = mesh;

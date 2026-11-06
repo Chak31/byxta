@@ -24,6 +24,19 @@ export const emailCodes = app.table(
   (t) => [index("email_codes_email_idx").on(t.email)],
 );
 
+export const passwordResets = app.table(
+  "password_resets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("password_resets_email_idx").on(t.email)],
+);
+
 export const refreshTokens = app.table(
   "refresh_tokens",
   {

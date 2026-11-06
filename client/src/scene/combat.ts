@@ -128,8 +128,17 @@ export class CombatView {
     this.state = this.spawnState();
   }
 
+  private visible = true;
+
   setVisible(visible: boolean) {
+    this.visible = visible;
     this.root.setEnabled(visible);
+    this.targetRoot.setEnabled(visible);
+  }
+
+  /** Полностью выключить бой: корабль, мишень, снаряды и следы попаданий. */
+  setShowcase(enabled: boolean) {
+    this.setVisible(!enabled);
   }
 
   setInput(patch: Partial<ShipInput>) {
@@ -261,8 +270,8 @@ export class CombatView {
     const sunk = this.target.sunk;
     this.targetRoot.position.set(TARGET_SPEC.x, sample.height - 0.1 - sunk * SINK_DEPTH, TARGET_SPEC.z);
     this.targetRoot.rotation.set(Math.asin(Math.max(-1, Math.min(1, sample.nz))) * 0.8, 0, -Math.asin(Math.max(-1, Math.min(1, sample.nx))) * 0.8);
-    const visible = targetAlive(this.target) || sunk < 1;
-    this.targetRoot.setEnabled(visible);
+    const alive = targetAlive(this.target) || sunk < 1;
+    this.targetRoot.setEnabled(alive && this.visible);
     this.targetBar.scaling.x = Math.max(0.001, this.target.hp / TARGET_SPEC.maxHp);
   }
 

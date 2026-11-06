@@ -6,6 +6,7 @@ export interface Config {
   exposeCode: boolean;
   smtp: { host: string; port: number; user?: string; pass?: string; from: string } | null;
   mailFrom: string;
+  webOrigin: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -33,5 +34,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error("SMTP_HOST is required (or set DEV_EXPOSE_CODE=1 for local development)");
   }
 
-  return { port, databaseUrl, redisUrl, jwtSecret, exposeCode, smtp, mailFrom };
+  const webOrigin = env.WEB_ORIGIN ?? "http://localhost:5173";
+  return { port, databaseUrl, redisUrl, jwtSecret, exposeCode, smtp, mailFrom, webOrigin };
 }

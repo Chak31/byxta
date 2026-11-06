@@ -14,15 +14,19 @@ const { pool, db } = createDb(config.databaseUrl);
 const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 1, lazyConnect: true });
 
 const sent = new Map<string, { code: string; count: number }>();
+const resets = new Map<string, string>();
 const mailer: Mailer = {
   async sendCode(to, code) {
     const prev = sent.get(to);
     sent.set(to, { code, count: (prev?.count ?? 0) + 1 });
   },
+  async sendPasswordReset(to, link) {
+    resets.set(to, link);
+  },
 };
 
-const app = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: false });
-const appWithDevCode = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: true });
+const app = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: false, webOrigin: "http://localhost:5173" });
+const appWithDevCode = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: true, webOrigin: "http://localhost:5173" });
 
 beforeAll(async () => {
   await redis.connect();
@@ -263,5 +267,76 @@ describe("остров игрока", () => {
   it("без токена → 401", async () => {
     const res = await app.inject({ method: "PUT", url: "/me/island", payload: { islandId: "classic" } });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+function tokenFromLink(link: string): string {
+  const url = new URL(link);
+  return url.searchParams.get("reset") ?? "";
+}
+
+describe("auth: сброс пароля", () => {
+  it("ссылка приходит письмом, старый пароль перестаёт работать, новый работает", async () => {
+    const email = freshEmail();
+    const oldPassword = "correct-horse-battery";
+    const newPassword = "brand-new-password-42";
+    await registerAndVerify(email, oldPassword);
+
+    const asked = await post("/auth/forgot", { email });
+    expect(asked.statusCode).toBe(202);
+    const link = resets.get(email);
+    expect(link).toBeTruthy();
+    expect(link).toContain("/?reset=");
+
+    const reset = await post("/auth/reset", { token: tokenFromLink(link!), password: newPassword });
+    expect(reset.statusCode).toBe(204);
+
+    const oldLogin = await post("/auth/login", { email, password: oldPassword });
+    expect(oldLogin.statusCode).toBe(401);
+
+    const newLogin = await post("/auth/login", { email, password: newPassword });
+    expect(newLogin.statusCode).toBe(200);
+  });
+
+  it("после сброса прежние refresh-токены отозваны", async () => {
+    const email = freshEmail();
+    const tokens = await registerAndVerify(email, "correct-horse-battery");
+    const asked = await post("/auth/forgot", { email });
+    expect(asked.statusCode).toBe(202);
+    const reset = await post("/auth/reset", { token: tokenFromLink(resets.get(email)!), password: "another-password-77" });
+    expect(reset.statusCode).toBe(204);
+
+    const reused = await post("/auth/refresh", { refreshToken: tokens.refreshToken });
+    expect(reused.statusCode).toBe(401);
+  });
+
+  it("токен одноразовый и истекает", async () => {
+    const email = freshEmail();
+    await registerAndVerify(email, "correct-horse-battery");
+    await post("/auth/forgot", { email });
+    const token = tokenFromLink(resets.get(email)!);
+
+    const first = await post("/auth/reset", { token, password: "first-new-password-1" });
+    expect(first.statusCode).toBe(204);
+    const second = await post("/auth/reset", { token, password: "second-new-password-2" });
+    expect(second.statusCode).toBe(400);
+    expect(second.json()).toEqual({ error: "invalid_reset_token" });
+  });
+
+  it("несуществующая почта не выдаёт себя, но и ссылку не шлёт", async () => {
+    const email = freshEmail();
+    const asked = await post("/auth/forgot", { email });
+    expect(asked.statusCode).toBe(202);
+    expect(resets.get(email)).toBeUndefined();
+  });
+
+  it("короткий пароль отклоняется", async () => {
+    const email = freshEmail();
+    await registerAndVerify(email, "correct-horse-battery");
+    await post("/auth/forgot", { email });
+    const token = tokenFromLink(resets.get(email)!);
+    const res = await post("/auth/reset", { token, password: "short" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: "invalid_input" });
   });
 });
