@@ -158,6 +158,9 @@ export class PreviewScene {
     this.buildWaterSurface();
     this.buildFoamRing();
 
+    // Пользователь тянет мышь — покачивание отпускает камеру, иначе они борются за alpha.
+    canvas.addEventListener("pointerdown", () => this.stopCameraDrift());
+
     this.buildGhost();
     this.scene.onPointerObservable.add((info) => {
       if (info.type === PointerEventTypes.POINTERMOVE && this.buildMode) this.updateGhost();
@@ -625,14 +628,14 @@ export class PreviewScene {
   }
 
   /** Кадр «солнце в объективе»: камера смотрит на закат, блик идёт дорожкой к острову. */
-  setHeroCamera() {
+  setHeroCamera(p: Partial<{ alpha: number; beta: number; radius: number; targetY: number }> = {}) {
     // Камера почти на уровне воды. Угол подобран замером: при alpha = pi/2 солнце
     // уходит за карточку входа справа, а при 1.32 оно встаёт левее центра кадра,
     // и дорожка блика идёт по воде к острову.
-    this.camera.alpha = 1.32;
-    this.camera.beta = 1.545;
-    this.camera.radius = this.size * 0.95;
-    this.camera.target.set(0, this.plateau * 0.3, 0);
+    this.camera.alpha = p.alpha ?? 1.32;
+    this.camera.beta = p.beta ?? 1.545;
+    this.camera.radius = p.radius ?? this.size * 0.95;
+    this.camera.target.set(0, p.targetY ?? this.plateau * 0.3, 0);
     this.camera.lowerRadiusLimit = this.size * 0.5;
     this.camera.upperRadiusLimit = this.size * 1.6;
     this.camera.lowerBetaLimit = 0.8;
@@ -662,6 +665,26 @@ export class PreviewScene {
     this.camera.beta = 0.95;
     this.camera.radius = this.size * 0.78;
     this.camera.target.set(0, this.plateau * 0.45, 0);
+  }
+
+  /** Значения камеры для панели настройки: их подбирают на глаз и присылают обратно. */
+  get cameraState() {
+    return {
+      alpha: this.camera.alpha,
+      beta: this.camera.beta,
+      radius: this.camera.radius,
+      targetY: this.camera.target.y,
+    };
+  }
+
+  /** Включить или выключить покачивание камеры. */
+  setDriftEnabled(on: boolean) {
+    if (on) this.startCameraDrift();
+    else this.stopCameraDrift();
+  }
+
+  get isDrifting(): boolean {
+    return this.driftObserver !== null;
   }
 
   get stats() {

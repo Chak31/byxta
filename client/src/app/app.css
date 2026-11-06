@@ -81,6 +81,16 @@ body {
   overflow-y: auto;
 }
 
+/* Слой растянут на весь экран, но мышь пропускает к сцене: иначе не покрутить камеру.
+   Селектор усилен через #ui, иначе его перебивает правило «#ui > * { pointer-events: auto }». */
+#ui > .auth {
+  pointer-events: none;
+}
+
+#ui > .auth > * {
+  pointer-events: auto;
+}
+
 /* Чистая тема: карточка по центру, без 3D. */
 body.theme-clean .auth {
   justify-content: center;
@@ -1006,4 +1016,259 @@ input[type="text"]:focus {
 .build-bar__count {
   font-weight: 600;
   color: #9fe8c0;
+}
+
+/* ------------------------------------------------------------ панель настройки кадра */
+
+.tune-toggle {
+  position: fixed;
+  top: 18px;
+  right: 132px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--text);
+  background: rgba(8, 22, 35, 0.72);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  z-index: 20;
+}
+
+.tune-toggle:hover {
+  border-color: var(--line-strong);
+}
+
+.tune {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  bottom: 18px;
+  width: 288px;
+  max-width: calc(100vw - 36px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(10, 28, 43, 0.96), rgba(7, 20, 33, 0.97));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+  z-index: 30;
+}
+
+.tune__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tune__title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.tune__collapse {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tune__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tune__group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tune__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: #7f9cb0;
+}
+
+.tune__seg {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.tune__seg button {
+  flex: 1;
+  padding: 6px 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.tune__seg button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tune__seg button.is-on {
+  color: #04202a;
+  font-weight: 700;
+  background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+}
+
+.tune__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tune__check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent-hi);
+}
+
+.tune__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tune select {
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  outline: none;
+}
+
+.tune__wide {
+  width: 100%;
+}
+
+.tune__range {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tune__range b {
+  color: #cfe6f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.tune__range input {
+  width: 100%;
+  accent-color: var(--accent-hi);
+}
+
+.tune__hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #6d8a9c;
+}
+
+.tune__read {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.tune__read div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(126, 202, 228, 0.14);
+  border-radius: 7px;
+}
+
+.tune__read span {
+  color: #7f9cb0;
+}
+
+.tune__read b {
+  color: #e7f4fa;
+  font-variant-numeric: tabular-nums;
+}
+
+.tune__copy,
+.tune__reset {
+  padding: 9px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #04202a;
+  background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.tune__reset {
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+}
+
+.tune__out {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #cfe6f0;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+}
+
+@media (max-width: 760px) {
+  .tune {
+    width: auto;
+    right: 18px;
+    bottom: 18px;
+    max-height: 62vh;
+  }
+
+  .tune-toggle {
+    right: 18px;
+    top: 58px;
+  }
 }

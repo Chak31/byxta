@@ -26,6 +26,7 @@ import {
 } from "./icons";
 import { bindCapsLock, bindPasswordToggle, isEmail, passwordStrength } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
+import { applyTuning, loadTuning, mountTuning, type TuningPanel } from "./tuningPanel";
 import "./app.css";
 
 const SIZE = 40;
@@ -38,6 +39,13 @@ const ui = document.getElementById("ui") as HTMLDivElement;
 const canvas = document.getElementById("app") as HTMLCanvasElement;
 const fade = document.getElementById("fade") as HTMLDivElement;
 const scrim = document.getElementById("scrim") as HTMLDivElement;
+
+let tuning: TuningPanel | null = null;
+
+function openTuning(): void {
+  tuning ??= mountTuning(() => getIslandScene());
+  tuning.show();
+}
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "Неверная почта или пароль",
@@ -117,6 +125,8 @@ function showcaseScene(): PreviewScene {
   const scene = getIslandScene();
   (window as unknown as { __scene: PreviewScene }).__scene = scene;
   scene.setShowcase(true);
+  // Кадр берём из панели настройки: то, что подобрано на глаз, становится исходным.
+  applyTuning(scene, loadTuning());
   canvas.hidden = false;
   const windowTheme = readTheme() === "window";
   canvas.classList.toggle("is-blurred", windowTheme);
@@ -143,6 +153,7 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
       <button type="button" class="theme-toggle" id="themeToggle" title="Поменять фон">
         ${ICON_SWAP}<span>${theme === "window" ? "Чистый фон" : "Вид на игру"}</span>
       </button>
+      <button type="button" class="tune-toggle" id="tuneToggle" title="Настроить кадр">Настроить кадр</button>
       <div class="auth__panel">
         <header class="brand">
           <div class="brand__mark" aria-hidden="true"></div>
@@ -233,6 +244,8 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
   bindPasswordToggle(ui);
   bindCapsLock(ui);
   bindThemeToggle(mode);
+
+  (document.getElementById("tuneToggle") as HTMLButtonElement).onclick = () => openTuning();
 
   (document.querySelector("[data-mode]") as HTMLButtonElement | null)?.addEventListener("click", (e) => {
     const next = (e.currentTarget as HTMLButtonElement).dataset.mode as "register" | "login";

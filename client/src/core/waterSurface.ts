@@ -32,9 +32,20 @@ export interface SkyOptions {
   cover: CoverMode;
   time: TimeMode;
   cloudShadow: boolean;
+  /** Угловой радиус диска солнца в радианах. 0.038 ≈ 2.2°, как было до правок. */
+  sunDisk: number;
+  /** Яркость диска. Выше — заметнее ореол и пересвет. */
+  sunIntensity: number;
 }
 
-export const DEFAULT_SKY: SkyOptions = { cloud: "shader", cover: "few", time: "noon", cloudShadow: false };
+export const DEFAULT_SKY: SkyOptions = {
+  cloud: "shader",
+  cover: "few",
+  time: "noon",
+  cloudShadow: false,
+  sunDisk: 0.038,
+  sunIntensity: 12,
+};
 
 const COVER_VALUE: Record<CoverMode, number> = { clear: 0, few: 0.45, dense: 0.7 };
 
@@ -156,6 +167,8 @@ uniform vec3 sunColor;
 uniform vec3 sunTo;
 uniform float cloudCover;
 uniform float nightMix;
+uniform float sunDisk;
+uniform float sunIntensity;
 
 vec3 skyAt(vec3 d) {
   float y = clamp(d.y, 0.0, 1.0);
@@ -171,12 +184,12 @@ vec3 skyAt(vec3 d) {
     dens = smoothstep(1.0 - cloudCover, 1.0 - cloudCover + 0.25, fbm(uv)) * smoothstep(0.01, 0.2, d.y);
   }
 
-  // Диск солнца — по углу, около 0.7 градуса, с мягким краем.
+  // Диск солнца задаётся размером в радианах и мягким краем.
   // Плотные облака приглушают его, но не гасят полностью: сквозь них видно светлое пятно.
-  float disk = smoothstep(0.014, 0.008, ang);
+  float disk = smoothstep(sunDisk, sunDisk * 0.55, ang);
   float glow = pow(max(dot(dir, sunTo), 0.0), 10.0) * 0.10;
   float through = 1.0 - dens * 0.38;
-  sky += sunColor * (disk * 9.0 + glow) * through;
+  sky += sunColor * (disk * sunIntensity + glow) * through;
 
   if (dens > 0.0) {
     vec3 cloudCol = mix(sky, vec3(1.0), 0.62) * mix(vec3(1.0), sunColor, 0.22);
@@ -564,7 +577,7 @@ export function buildWater(
   sky.isPickable = false;
   const skyMaterial = new ShaderMaterial("skyMat", scene, { vertex: "buhtaSky", fragment: "buhtaSky" }, {
     attributes: ["position"],
-    uniforms: ["worldViewProjection", "zenithColor", "horizonColor", "sunColor", "sunTo", "cloudCover", "nightMix", "time"],
+    uniforms: ["worldViewProjection", "zenithColor", "horizonColor", "sunColor", "sunTo", "cloudCover", "nightMix", "sunDisk", "sunIntensity", "time"],
   });
   skyMaterial.backFaceCulling = false;
   sky.material = skyMaterial;
@@ -576,6 +589,8 @@ export function buildWater(
     mat.setFloat("cloudCover", skyOpts.cloud === "shader" ? COVER_VALUE[skyOpts.cover] : 0);
     mat.setFloat("nightMix", skyOpts.time === "night" ? 1 : 0);
     mat.setFloat("cloudShadow", skyOpts.cloudShadow && skyOpts.cloud === "shader" ? 1 : 0);
+    mat.setFloat("sunDisk", skyOpts.sunDisk);
+    mat.setFloat("sunIntensity", skyOpts.sunIntensity);
   };
 
   const applySky = () => {
@@ -618,6 +633,8 @@ export function buildWater(
         "cloudCover",
         "nightMix",
         "cloudShadow",
+        "sunDisk",
+        "sunIntensity",
         "fogStart",
         "fogEnd",
         "fogDensity",
