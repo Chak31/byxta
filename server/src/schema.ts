@@ -37,6 +37,23 @@ export const passwordResets = app.table(
   (t) => [index("password_resets_email_idx").on(t.email)],
 );
 
+export const buildings = app.table(
+  "buildings",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    islandId: text("island_id").notNull(),
+    kind: text("kind").notNull(),
+    anchorI: integer("anchor_i").notNull(),
+    anchorJ: integer("anchor_j").notNull(),
+    rot: integer("rot").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("buildings_user_idx").on(t.userId)],
+);
+
 export const refreshTokens = app.table(
   "refresh_tokens",
   {

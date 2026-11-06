@@ -882,6 +882,15 @@ input[type="text"]:focus {
 }
 
 @media (max-width: 760px) {
+  .build-bar {
+    left: 10px;
+    right: 10px;
+    transform: none;
+    flex-direction: column;
+    gap: 4px;
+    border-radius: 14px;
+  }
+
   .auth {
     grid-template-columns: 1fr;
     justify-content: center;
@@ -915,4 +924,86 @@ input[type="text"]:focus {
     transition: none;
     animation: none;
   }
+}
+
+.err-extra {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.err-extra .dot {
+  color: #4d6a7c;
+}
+
+/* ------------------------------------------------------------ остров: кнопки и режим строительства */
+
+.hud__left {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.hud__meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hud__right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hud__btn {
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #06202c;
+  background: linear-gradient(180deg, #8fe3f1, #4fc0d6);
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: filter 140ms ease, box-shadow 140ms ease;
+}
+
+.hud__btn:hover {
+  filter: brightness(1.06);
+}
+
+.hud__btn.is-active {
+  color: #fff;
+  background: linear-gradient(180deg, #6fbf87, #3f9560);
+  box-shadow: 0 0 0 1px rgba(140, 235, 170, 0.5);
+}
+
+.build-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 11px 20px;
+  font-size: 13px;
+  color: #dcecf4;
+  background: rgba(8, 24, 40, 0.86);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+  z-index: 6;
+}
+
+.build-bar__hint {
+  color: var(--muted);
+}
+
+.build-bar__count {
+  font-weight: 600;
+  color: #9fe8c0;
 }

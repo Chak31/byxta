@@ -106,7 +106,8 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
   return {
     async register(email: string, password: string, ip: string): Promise<CodeSent> {
       const existing = await findUser(email);
-      if (existing?.emailVerifiedAt) return {};
+      // Подтверждённую почту не перезаписываем: иначе любой мог бы сменить пароль чужого аккаунта.
+      if (existing?.emailVerifiedAt) throw new AuthError(409, "email_already_registered");
 
       const passwordHash = await argon2.hash(password);
       if (existing) {

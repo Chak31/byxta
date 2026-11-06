@@ -73,24 +73,6 @@ panel.innerHTML = `
   </div>
 
   <div class="group">
-    <div class="group__label">Бой</div>
-    <label class="check"><input type="checkbox" id="cbShip" checked> Корабль</label>
-    <label class="check">Борт <select id="selSide">
-      <option value="port" selected>Левый</option>
-      <option value="starboard">Правый</option>
-    </select></label>
-    <label class="check">Ход <input type="range" id="rngThrottle" min="0" max="1" step="0.05" value="0"></label>
-    <label class="check">Руль <input type="range" id="rngRudder" min="-1" max="1" step="0.1" value="0"></label>
-    <label class="check">Угол <input type="range" id="rngElev" min="5" max="70" step="1" value="35"></label>
-    <label class="check">Азимут <input type="range" id="rngAz" min="-60" max="60" step="5" value="0"></label>
-    <label class="check">Сила <input type="range" id="rngPower" min="8" max="30" step="1" value="18"></label>
-    <button class="btn" id="btnFire">Выстрел</button>
-    <button class="btn" id="btnShipReset">Сброс корабля</button>
-    <button class="btn" id="btnTargetReset">Сброс мишени</button>
-    <pre class="combat-readout" id="outCombat"></pre>
-  </div>
-
-  <div class="group">
     <div class="group__label">Показ</div>
     <label class="check"><input type="checkbox" id="cbGrid" checked> Сетка клеток</label>
     <label class="check"><input type="checkbox" id="cbBuild"> Где можно строить</label>
@@ -125,38 +107,6 @@ const statsEl = document.getElementById("stats") as HTMLDivElement;
   scene.setSky({ cover: (e.target as HTMLSelectElement).value as CoverMode });
 (document.getElementById("selCloudShadow") as HTMLSelectElement).onchange = (e) =>
   scene.setSky({ cloudShadow: (e.target as HTMLSelectElement).value === "on" });
-(document.getElementById("cbShip") as HTMLInputElement).onchange = (e) =>
-  scene.combat.setVisible((e.target as HTMLInputElement).checked);
-(document.getElementById("selSide") as HTMLSelectElement).onchange = (e) =>
-  (scene.combat.fire.side = (e.target as HTMLSelectElement).value as "port" | "starboard");
-(document.getElementById("rngThrottle") as HTMLInputElement).oninput = (e) =>
-  scene.combat.setInput({ throttle: Number((e.target as HTMLInputElement).value) });
-(document.getElementById("rngRudder") as HTMLInputElement).oninput = (e) =>
-  scene.combat.setInput({ rudder: Number((e.target as HTMLInputElement).value) });
-(document.getElementById("rngElev") as HTMLInputElement).oninput = (e) =>
-  (scene.combat.fire.elevationDeg = Number((e.target as HTMLInputElement).value));
-(document.getElementById("rngAz") as HTMLInputElement).oninput = (e) =>
-  (scene.combat.fire.azimuthDeg = Number((e.target as HTMLInputElement).value));
-(document.getElementById("rngPower") as HTMLInputElement).oninput = (e) =>
-  (scene.combat.fire.power = Number((e.target as HTMLInputElement).value));
-(document.getElementById("btnFire") as HTMLButtonElement).onclick = () => scene.combat.shoot();
-(document.getElementById("btnShipReset") as HTMLButtonElement).onclick = () => {
-  scene.combat.reset();
-  (document.getElementById("rngThrottle") as HTMLInputElement).value = "0";
-  (document.getElementById("rngRudder") as HTMLInputElement).value = "0";
-  scene.combat.setInput({ throttle: 0, rudder: 0 });
-};
-(document.getElementById("btnTargetReset") as HTMLButtonElement).onclick = () => scene.combat.resetTarget();
-const outCombat = document.getElementById("outCombat") as HTMLElement;
-setInterval(() => {
-  outCombat.textContent = scene.combat.readout();
-}, 150);
-window.addEventListener("keydown", (e) => {
-  if (e.code === "Space" && e.target === document.body) {
-    e.preventDefault();
-    scene.combat.shoot();
-  }
-});
 (document.getElementById("selTime") as HTMLSelectElement).onchange = (e) =>
   scene.setSky({ time: (e.target as HTMLSelectElement).value as TimeMode });
 

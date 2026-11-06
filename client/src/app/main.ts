@@ -49,6 +49,7 @@ const MESSAGES: Record<string, string> = {
   invalid_input: "Проверьте почту и пароль (пароль минимум 8 символов)",
   unauthorized: "Сессия истекла, войдите снова",
   island_already_chosen: "Остров уже выбран",
+  email_already_registered: "Эта почта уже зарегистрирована. Войдите или сбросьте пароль",
   invalid_reset_token: "Ссылка сброса недействительна или истекла",
 };
 
@@ -129,8 +130,13 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
   const isRegister = mode === "register";
   const theme = readTheme();
   applyTheme(theme);
-  if (theme === "window") showcaseScene();
-  else canvas.hidden = true;
+  if (theme === "window") {
+    const bg = showcaseScene();
+    bg.setHeroCamera();
+    bg.startCameraDrift();
+  } else {
+    canvas.hidden = true;
+  }
 
   ui.innerHTML = `
     <section class="auth">
@@ -220,6 +226,7 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
         </p>
 
         <p class="error" id="err">${esc(notice)}</p>
+        <p class="err-extra" id="errExtra"></p>
       </div>
     </section>`;
 
@@ -312,6 +319,22 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
         return;
       }
       const code = err instanceof ApiError ? err.code : "";
+      if (code === "email_already_registered") {
+        setError(errorText(err), "email");
+        const extra = document.getElementById("errExtra");
+        if (extra) {
+          extra.innerHTML = `<button type="button" class="link-inline" data-go="login">Войти</button>
+            <span class="dot">·</span>
+            <button type="button" class="link-inline" data-go="forgot">Сбросить пароль</button>`;
+          extra.querySelectorAll<HTMLButtonElement>("[data-go]").forEach((btn) => {
+            btn.onclick = () => {
+              if (btn.dataset.go === "login") showAuth("login");
+              else showForgot();
+            };
+          });
+        }
+        return;
+      }
       setError(
         errorText(err),
         code === "invalid_credentials" || code === "invalid_input" ? "password" : "email",
@@ -337,8 +360,13 @@ function bindThemeToggle(mode: "register" | "login"): void {
 function showForgot(notice = ""): void {
   const theme = readTheme();
   applyTheme(theme);
-  if (theme === "window") showcaseScene();
-  else canvas.hidden = true;
+  if (theme === "window") {
+    const bg = showcaseScene();
+    bg.setHeroCamera();
+    bg.startCameraDrift();
+  } else {
+    canvas.hidden = true;
+  }
 
   ui.innerHTML = `
     <section class="auth">
@@ -397,7 +425,14 @@ function showForgot(notice = ""): void {
 
 function showReset(token: string): void {
   applyTheme(readTheme());
-  canvas.hidden = true;
+  if (readTheme() === "window") {
+    const bg = showcaseScene();
+    bg.setHeroCamera();
+    bg.startCameraDrift();
+    scrim.hidden = false;
+  } else {
+    canvas.hidden = true;
+  }
   ui.innerHTML = `
     <section class="auth">
       <div class="auth__panel">
@@ -473,7 +508,15 @@ function showReset(token: string): void {
 
 function showCode(email: string, devCode?: string): void {
   applyTheme(readTheme());
-  canvas.hidden = true;
+  // Остров остаётся на фоне: экран кода выглядит частью игры, а не отдельной страницей.
+  if (readTheme() === "window") {
+    const bg = showcaseScene();
+    bg.setHeroCamera();
+    bg.startCameraDrift();
+    scrim.hidden = false;
+  } else {
+    canvas.hidden = true;
+  }
   ui.innerHTML = `
     <section class="auth">
       <div class="auth__panel">
@@ -698,20 +741,87 @@ function showIslands(): void {
   bindLogout();
 }
 
+interface BuildingDto {
+  id: string;
+  kind: string;
+  anchorI: number;
+  anchorJ: number;
+  rot: number;
+}
+
 function showIsland(islandId: string): void {
   const island = getIsland(islandId);
   const scene = getIslandScene();
+  (window as unknown as { __scene: PreviewScene }).__scene = scene;
+  scene.stopCameraDrift();
   scene.setShowcase(false);
   scene.setIsland(islandId);
+  scene.resetCamera();
   canvas.hidden = false;
   canvas.classList.remove("is-blurred");
   scrim.hidden = true;
+
   ui.innerHTML = `
     <div class="hud">
-      <span class="hud__title">${esc(island.name)}</span>
-      <button type="button" id="logout" class="link">Выйти</button>
+      <div class="hud__left">
+        <span class="hud__title">${esc(island.name)}</span>
+        <span class="hud__meta" id="buildCount"></span>
+      </div>
+      <div class="hud__right">
+        <button type="button" id="buildMode" class="hud__btn">Строить</button>
+        <button type="button" id="logout" class="link">Выйти</button>
+      </div>
+    </div>
+    <div class="build-bar" id="buildBar" hidden>
+      <span class="build-bar__hint">Клик — поставить · R — повернуть · Esc — отменить</span>
+      <span class="build-bar__count" id="buildBarCount"></span>
+      <p class="error build-bar__error" id="err"></p>
     </div>`;
+
   bindLogout();
+
+  const buildButton = document.getElementById("buildMode") as HTMLButtonElement;
+  const buildBar = document.getElementById("buildBar") as HTMLDivElement;
+  const buildBarCount = document.getElementById("buildBarCount") as HTMLElement;
+  const buildCount = document.getElementById("buildCount") as HTMLElement;
+
+  const refreshCounts = () => {
+    const stats = scene.stats;
+    buildCount.textContent = `${scene.buildingCount()} построек`;
+    buildBarCount.textContent = `свободно ${stats.buildable - scene.buildingCount() * 2} из ${stats.buildable}`;
+  };
+
+  /** Сохраняет постановку на сервере; при ошибке откатывает местное изменение. */
+  const persistPlace = async (placed: { id: string; anchorI: number; anchorJ: number; rot: number }) => {
+    try {
+      await authed("POST", "/me/buildings", { id: placed.id, kind: "house", anchorI: placed.anchorI, anchorJ: placed.anchorJ, rot: placed.rot });
+    } catch (err) {
+      scene.removeBuilding(placed.id);
+      setError(errorText(err));
+    }
+    refreshCounts();
+  };
+
+  scene.onBuildingPlaced = persistPlace;
+
+  buildButton.onclick = () => {
+    const on = !scene.isBuildMode;
+    scene.setBuildMode(on);
+    buildButton.classList.toggle("is-active", on);
+    buildButton.textContent = on ? "Готово" : "Строить";
+    buildBar.hidden = !on;
+    refreshCounts();
+  };
+
+  void (async () => {
+    try {
+      const data = await authed<{ buildings: BuildingDto[] }>("GET", "/me/buildings");
+      scene.loadBuildings(data.buildings);
+    } catch {
+      /* без сохранённых построек играть можно */
+    }
+    refreshCounts();
+  })();
 }
 
 function bindLogout(): void {

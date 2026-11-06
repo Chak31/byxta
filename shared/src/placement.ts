@@ -3,6 +3,11 @@ import { cellKey, type Cell } from "./build";
 
 export type Rotation = 0 | 1 | 2 | 3;
 
+/** Идентификатор постройки — UUID, как в базе, чтобы клиент и сервер не расходились. */
+function newId(): string {
+  return globalThis.crypto.randomUUID();
+}
+
 const STEP: Array<[number, number]> = [
   [1, 0],
   [0, 1],
@@ -24,7 +29,6 @@ export interface Placement {
 export class Layout {
   private readonly items = new Map<string, Placement>();
   private readonly owner = new Map<string, string>();
-  private nextId = 1;
 
   canPlace(anchor: Cell, rot: Rotation, size: number, spec: IslandSpec, ignoreId?: string): boolean {
     return footprintCells(anchor, rot).every((c) => {
@@ -37,7 +41,7 @@ export class Layout {
 
   place(anchor: Cell, rot: Rotation, size: number, spec: IslandSpec): string | null {
     if (!this.canPlace(anchor, rot, size, spec)) return null;
-    const id = String(this.nextId++);
+    const id = newId();
     this.items.set(id, { id, anchor, rot });
     this.occupy(id, anchor, rot);
     return id;
@@ -50,6 +54,12 @@ export class Layout {
     this.items.set(id, { id, anchor, rot });
     this.occupy(id, anchor, rot);
     return true;
+  }
+
+  /** Восстанавливает уже существующую постройку с её настоящим id (загрузка с сервера). */
+  adopt(id: string, anchor: Cell, rot: Rotation): void {
+    this.items.set(id, { id, anchor, rot });
+    this.occupy(id, anchor, rot);
   }
 
   remove(id: string): void {

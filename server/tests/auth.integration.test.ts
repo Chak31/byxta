@@ -130,7 +130,8 @@ describe("auth: регистрация и подтверждение", () => {
     await registerAndVerify(email);
     const before = sent.get(email)!.count;
     const res = await post("/auth/register", { email, password: "another-password" });
-    expect(res.statusCode).toBe(202);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "email_already_registered" });
     expect(sent.get(email)!.count).toBe(before);
   });
 });
@@ -338,5 +339,25 @@ describe("auth: сброс пароля", () => {
     const res = await post("/auth/reset", { token, password: "short" });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ error: "invalid_input" });
+  });
+});
+
+describe("auth: повторная регистрация на занятую почту", () => {
+  it("подтверждённая почта даёт 409, а не молчание", async () => {
+    const email = freshEmail();
+    await registerAndVerify(email);
+    const again = await post("/auth/register", { email, password: "another-password-12" });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toEqual({ error: "email_already_registered" });
+  });
+
+  it("пароль подтверждённой почты не меняется через повторную регистрацию", async () => {
+    const email = freshEmail();
+    await registerAndVerify(email, "correct-horse-battery");
+    await post("/auth/register", { email, password: "attacker-password-1" });
+    const bad = await post("/auth/login", { email, password: "attacker-password-1" });
+    expect(bad.statusCode).toBe(401);
+    const good = await post("/auth/login", { email, password: "correct-horse-battery" });
+    expect(good.statusCode).toBe(200);
   });
 });

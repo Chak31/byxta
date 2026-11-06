@@ -11,6 +11,7 @@ import type { DepthRenderer } from "@babylonjs/core/Rendering/depthRenderer.js";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import type { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial.js";
+import type { Observer } from "@babylonjs/core/Misc/observable.js";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
 import "@babylonjs/core/Culling/ray.js";
@@ -30,8 +31,7 @@ import {
   type TimeMode,
   type WaterHandle,
 } from "../core/waterSurface";
-import { makeWaves, type OceanParams, type SpectrumSize, type WavePresetName } from "@buhta/shared/ocean";
-import { CombatView } from "./combat";
+import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
@@ -55,10 +55,6 @@ export class PreviewScene {
   private gridMesh: Mesh | null = null;
   private buildMesh: Mesh | null = null;
   private water: WaterHandle | null = null;
-  readonly combat: CombatView;
-  private waveName: WavePresetName = "choppy";
-  private spectrumCount: SpectrumSize = 10;
-  private oceanParams: OceanParams = makeWaves("choppy", 10);
   private foam: Mesh | null = null;
   private readonly layout = new Layout();
   private readonly buildingMeshes = new Map<string, Mesh>();
@@ -81,6 +77,10 @@ export class PreviewScene {
   private gridVisible = false;
   private buildVisible = false;
   private showcase = false;
+  private buildMode = false;
+  private driftObserver: Observer<Scene> | null = null;
+  /** Вызывается после постановки здания — чтобы сохранить его на сервере. */
+  onBuildingPlaced: ((placed: { id: string; anchorI: number; anchorJ: number; rot: Rotation }) => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement, size: number, plateau: number, segments: number) {
     this.size = size;
@@ -149,26 +149,20 @@ export class PreviewScene {
     this.buildWaterSurface();
     this.buildFoamRing();
 
-    this.combat = new CombatView(this.scene, {
-      params: () => this.oceanParams,
-      time: () => performance.now() / 1000,
-      blocked: (x, z) => this.isBlocked(x, z),
-    });
-
     this.buildGhost();
     this.scene.onPointerObservable.add((info) => {
-      if (info.type === PointerEventTypes.POINTERMOVE) this.updateGhost();
+      if (info.type === PointerEventTypes.POINTERMOVE && this.buildMode) this.updateGhost();
       else if (info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 2) this.cancelSession();
       else if (info.type === PointerEventTypes.POINTERTAP && (info.event as PointerEvent).button === 0) this.onTap();
     });
     window.addEventListener("keydown", (e) => {
+      if (!this.buildMode) return;
       if (e.key === "r" || e.key === "R") this.rotateSession();
       else if (e.key === "Escape") this.cancelSession();
     });
 
     this.scene.onBeforeRenderObservable.add(() => {
       this.water?.update(performance.now() / 1000, this.camera.position);
-      this.combat.update(this.engine.getDeltaTime() / 1000);
       this.seabedFade?.setVector3("cameraPosition", this.camera.position);
     });
 
@@ -231,21 +225,11 @@ export class PreviewScene {
   }
 
   setWavePreset(name: WavePresetName) {
-    this.waveName = name;
-    this.oceanParams = makeWaves(this.waveName, this.spectrumCount);
     this.water?.setWavePreset(name);
   }
 
   setSpectrumSize(count: SpectrumSize) {
-    this.spectrumCount = count;
-    this.oceanParams = makeWaves(this.waveName, this.spectrumCount);
     this.water?.setSpectrumSize(count);
-  }
-
-  isBlocked(x: number, z: number): boolean {
-    const theta = Math.atan2(z, x);
-    const edge = islandRadius(this.island, theta) * (this.size / 2);
-    return Math.hypot(x, z) < edge + 2.5;
   }
 
   /**
@@ -255,7 +239,6 @@ export class PreviewScene {
   setShowcase(enabled: boolean) {
     if (this.showcase === enabled) return;
     this.showcase = enabled;
-    this.combat.setShowcase(enabled);
     if (enabled) {
       this.setGridVisible(false);
       this.setBuildableVisible(false);
@@ -448,10 +431,12 @@ export class PreviewScene {
   }
 
   private onTap() {
+    if (!this.buildMode) return;
     if (this.session) {
       this.commitSession();
       return;
     }
+    // В режиме строительства клик по зданию берёт его для переноса.
     const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
     if (!pick?.hit || !pick.pickedMesh) return;
     const id = pick.pickedMesh.name.slice(BUILDING_PREFIX.length);
@@ -466,14 +451,13 @@ export class PreviewScene {
     const s = this.session;
     if (!s || !s.anchor) return;
     if (s.id === null) {
-      const id = this.layout.place(s.anchor, s.rot, this.size, this.island);
-      if (id === null) return;
-      this.syncBuilding(id);
-    } else {
-      if (!this.layout.move(s.id, s.anchor, s.rot, this.size, this.island)) return;
-      this.syncBuilding(s.id);
+      const placed = this.placeBuilding();
+      if (!placed) return;
+      this.onBuildingPlaced?.(placed);
+      this.startNewBuilding();
+      return;
     }
-    this.session = null;
+    this.moveBuilding(s.id);
     this.ghost?.setEnabled(false);
   }
 
@@ -566,6 +550,99 @@ export class PreviewScene {
   setBuildableVisible(visible: boolean) {
     this.buildVisible = visible;
     this.rebuildBuildable();
+  }
+
+  /**
+   * Режим строительства: показываем клетки под застройку и призрак здания.
+   * Выключение убирает подсветку, но не трогает уже поставленные здания.
+   */
+  setBuildMode(enabled: boolean) {
+    this.buildMode = enabled;
+    this.setBuildableVisible(enabled);
+    if (!enabled) {
+      this.cancelSession();
+      return;
+    }
+    this.startNewBuilding();
+  }
+
+  get isBuildMode(): boolean {
+    return this.buildMode;
+  }
+
+  /** Грузит сохранённые постройки с сервера и восстанавливает их в сцене. */
+  loadBuildings(list: Array<{ id: string; kind: string; anchorI: number; anchorJ: number; rot: number }>) {
+    this.clearBuildings();
+    for (const b of list) {
+      this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation);
+      this.syncBuilding(b.id);
+    }
+  }
+
+  /** Ставит новое здание и возвращает его id и параметры для сохранения на сервере. */
+  placeBuilding(): { id: string; anchorI: number; anchorJ: number; rot: Rotation } | null {
+    const s = this.session;
+    if (!s || !s.anchor || s.id !== null) return null;
+    const anchor = s.anchor;
+    const rot = s.rot;
+    const id = this.layout.place(anchor, rot, this.size, this.island);
+    if (!id) return null;
+    this.syncBuilding(id);
+    this.session = { id: null, anchor: null, rot: 0 };
+    return { id, anchorI: anchor.i, anchorJ: anchor.j, rot };
+  }
+
+  /** Двигает существующее здание. */
+  moveBuilding(id: string): { anchorI: number; anchorJ: number; rot: Rotation } | null {
+    const s = this.session;
+    if (!s || !s.anchor || s.id === null) return null;
+    const anchor = s.anchor;
+    const rot = s.rot;
+    if (!this.layout.move(id, anchor, rot, this.size, this.island)) return null;
+    this.syncBuilding(id);
+    this.session = null;
+    this.ghost?.setEnabled(false);
+    return { anchorI: anchor.i, anchorJ: anchor.j, rot };
+  }
+
+  removeBuilding(id: string) {
+    this.layout.remove(id);
+    const mesh = this.buildingMeshes.get(id);
+    if (mesh) {
+      this.shadows.removeShadowCaster(mesh);
+      mesh.dispose();
+      this.buildingMeshes.delete(id);
+    }
+  }
+
+  /** Кадр «солнце в объективе»: камера смотрит на закат, блик идёт дорожкой к острову. */
+  setHeroCamera() {
+    this.camera.alpha = Math.PI / 2 + 0.18;
+    this.camera.beta = 1.31;
+    this.camera.radius = this.size * 0.95;
+    this.camera.target.set(0, this.plateau * 0.3, 0);
+    this.camera.lowerRadiusLimit = this.size * 0.5;
+    this.camera.upperRadiusLimit = this.size * 1.6;
+    this.camera.lowerBetaLimit = 0.8;
+    this.camera.upperBetaLimit = 1.46;
+  }
+
+  /** Медленный дрейф камеры для экрана входа: живой кадр вместо скриншота. */
+  startCameraDrift() {
+    this.stopCameraDrift();
+    const base = this.camera.alpha;
+    const start = performance.now();
+    this.driftObserver = this.scene.onBeforeRenderObservable.add(() => {
+      const t = (performance.now() - start) / 1000;
+      this.camera.alpha = base + Math.sin(t * 0.09) * 0.035;
+    });
+  }
+
+  stopCameraDrift() {
+    if (this.driftObserver) {
+      this.scene.onBeforeRenderObservable.remove(this.driftObserver);
+      this.driftObserver = null;
+    }
   }
 
   resetCamera() {

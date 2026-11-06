@@ -5,6 +5,8 @@ import type { Db } from "./db";
 import type { Mailer } from "./mailer";
 import { AuthError, createAuthService } from "./auth/service";
 import { registerAuthRoutes } from "./auth/routes";
+import { BuildError, createBuildService } from "./buildings";
+import { registerBuildRoutes } from "./buildRoutes";
 
 export interface Deps {
   db: Db;
@@ -19,7 +21,7 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((err: FastifyError, _req, reply) => {
-    if (err instanceof AuthError) {
+    if (err instanceof AuthError || err instanceof BuildError) {
       return reply.code(err.status).send({ error: err.code });
     }
     if (err.validation) {
@@ -40,6 +42,9 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
 
   const auth = createAuthService({ db, redis, mailer, jwtSecret, exposeCode, webOrigin });
   registerAuthRoutes(app, { auth, db, jwtSecret });
+
+  const build = createBuildService(db);
+  registerBuildRoutes(app, { build, db, jwtSecret });
 
   return app;
 }
