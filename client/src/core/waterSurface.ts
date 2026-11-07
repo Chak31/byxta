@@ -13,7 +13,7 @@ import { moonAt, sunAt } from "@buhta/shared/gametime";
 
 const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
-export const POLAR_RADIUS = 2500;
+export const POLAR_RADIUS = 12000;
 const POLAR_SEGMENTS = 512;
 const SKY_RADIUS = 500;
 
@@ -73,7 +73,8 @@ export interface WaterVariants {
 export const DEFAULT_VARIANTS: WaterVariants = {
   shore: "analytic",
   transparency: "depth",
-  fog: "exp",
+  // Линейный туман предсказуем: видно, где именно вода растворяется в небе.
+  fog: "linear",
   edge: "polar",
   horizon: "trim",
   spot: "soft",
@@ -289,12 +290,14 @@ vec3 moonDiskColor(vec3 d, float ang) {
   float limb = 0.72 + 0.28 * sqrt(max(0.0, 1.0 - r * r));
   // Яркость диска падает вместе с освещённостью: серп не сияет как полная луна.
   // Яркость диска считается от освещённости: полумесяц заметно тусклее полнолуния.
-  float brightness = 0.08 + 0.92 * moonIllumination;
+  // Яркость не зависит от фазы: месяц светит так же ярко, как полная луна,
+  // просто занимает меньшую часть диска.
+  float brightness = 1.0;
   vec3 full = surface * limb * brightness;
 
-  // В новолуние видна тёмная сторона — едва-едва, как пепельный свет.
-  vec3 dark = vec3(0.05, 0.06, 0.09);
-  return mix(dark, full, shade) * disk;
+  // Тёмная сторона не рисуется совсем: иначе вокруг месяца виден очерк круга.
+  // Светится только освещённая часть — серп или полумесяц.
+  return full * shade * disk;
 }
 
 vec3 skyAt(vec3 d) {
@@ -342,12 +345,15 @@ vec3 skyAt(vec3 d) {
   // --- ночное небо
   if (nightMix > 0.0) {
     // Ночь не чёрная: глубокий синий с градиентом к горизонту посветлее.
-    vec3 nightSky = mix(vec3(0.055, 0.075, 0.14), vec3(0.02, 0.03, 0.07), pow(y, 0.6));
+    // Светлое ночное небо — только в полнолуние. В остальные ночи темнее:
+    // иначе ночь читается как пасмурный день.
+    float moonLit = 0.35 + 0.65 * moonIllumination * moonAbove;
+    vec3 nightSky = mix(vec3(0.055, 0.075, 0.14), vec3(0.02, 0.03, 0.07), pow(y, 0.6)) * moonLit;
 
     vec3 stars = starField(dir, time);
     // Млечный Путь почти невидим, включается только в полной темноте.
     float mw = milkyWay(dir) * smoothstep(0.55, 1.0, nightMix) * (1.0 - moonIllumination * 0.75 * moonAbove);
-    nightSky += vec3(0.30, 0.34, 0.46) * mw * 0.09;
+    nightSky += vec3(0.30, 0.34, 0.46) * mw * 0.09 * (1.0 - moonIllumination * moonAbove * 0.5);
     nightSky += stars;
 
     sky = mix(sky, nightSky, nightMix);
@@ -360,12 +366,14 @@ vec3 skyAt(vec3 d) {
     if (moonFalloff > 0.0) {
       vec3 diskColor = moonDiskColor(dir, moonAng);
       // Свечение вокруг луны: у полной шире и ярче.
-      float corona = pow(max(dot(dir, moonTo), 0.0), 30.0) * (0.02 + 0.9 * moonIllumination * moonIllumination);
+      // Свечение узкое и слабое: широкий ореол обводил диск кругом и выдавал
+      // тёмную часть луны.
+      float corona = pow(max(dot(dir, moonTo), 0.0), 130.0) * 0.30;
       // Ночью луна светит в полную силу, днём почти не видна.
       float through = (1.0 - dens * 0.75) * mix(0.12, 1.0, nightMix);
       // Диск держим близко к белому: на фоне тёмного неба он должен читаться
       // сразу, а не выглядеть серым пятном.
-      vec3 diskLit = diskColor * moonIntensity * 2.2 * (0.25 + 0.75 * moonIllumination);
+      vec3 diskLit = diskColor * moonIntensity * 2.2;
       sky += (diskLit + vec3(0.6, 0.68, 0.95) * corona) * through * moonFalloff * moonAbove;
     }
   }
@@ -560,7 +568,11 @@ void main(void) {
   ${ALPHA_FRAG[v.transparency]}
 
   ${FOG_FRAG[v.fog]}
-  vec3 fogColor = skyAt(normalize(vWorld - cameraPosition));
+  // Направление к горизонту, без наклона вниз: иначе цвет тумана не совпадает
+  // с небом у кромки и на стыке видна полоса.
+  vec3 toHorizon = normalize(vWorld - cameraPosition);
+  toHorizon.y = max(toHorizon.y, 0.012);
+  vec3 fogColor = skyAt(toHorizon);
   col = mix(col, fogColor, fog);
   alpha = mix(alpha, 1.0, fog);
 
@@ -891,10 +903,14 @@ export function buildWater(
     next.setFloat("foamScale", FOAM_SCALE);
     next.setFloat("detailStrength", DETAIL_STRENGTH);
     applySun(next);
-    const fogEnd = EDGE_FOG_END[variants.edge];
-    next.setFloat("fogStart", fogEnd * 0.3);
-    next.setFloat("fogEnd", fogEnd);
-    next.setFloat("fogDensity", 2.15 / fogEnd);
+    const radius = EDGE_FOG_END[variants.edge];
+    // Вода чистая до половины радиуса, дальше плавно растворяется и на краю
+    // сливается с небом полностью — граница круга не видна.
+    next.setFloat("fogStart", radius * 0.5);
+    next.setFloat("fogEnd", radius * 0.99);
+    // Плотность тумана от радиуса: раньше туман гасил воду примерно на трети радиуса,
+    // поэтому круг казался маленьким при любом POLAR_RADIUS.
+    next.setFloat("fogDensity", 2.15 / radius);
     next.setTexture("depthMap", depthMap);
     applyColors(next, COLOR_PRESETS[colorName]);
 

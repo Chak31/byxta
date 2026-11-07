@@ -56,9 +56,11 @@ export function createWorldClock(db: Db) {
         new Date(),
       );
       const now = new Date();
+      // Сохраняем часы ОТ НАЧАЛА МИРА, а не часы суток: иначе номер дня
+      // сбрасывался на нулевой при каждой смене скорости.
       await db
         .update(worldClock)
-        .set({ startedAt: now, startHours: current.hours, speed })
+        .set({ startedAt: now, startHours: current.days * 24 + current.hours, speed })
         .where(eq(worldClock.id, 1));
       return { ...current, speed };
     },
@@ -74,7 +76,7 @@ export function createWorldClock(db: Db) {
       const now = new Date();
       await db
         .update(worldClock)
-        .set({ startedAt: now, startHours: h, speed: row.speed })
+        .set({ startedAt: now, startHours: current.days * 24 + h, speed: row.speed })
         .where(eq(worldClock.id, 1));
       return { hours: h, days: current.days, worldHours: current.days * 24 + h, speed: row.speed };
     },

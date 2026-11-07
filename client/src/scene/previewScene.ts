@@ -866,7 +866,8 @@ export class PreviewScene {
       this.sun.specular = new Color3(sun.color[0], sun.color[1], sun.color[2]);
     } else {
       // Лунный свет холодный и слабый: остров читается объёмно, но явно ночь.
-      const moonPower = 0.22 + 0.34 * moon.illumination;
+      // Светло только в полнолуние; в остальные ночи сцена заметно темнее.
+      const moonPower = 0.12 + 0.44 * moon.illumination * moon.illumination;
       this.sun.intensity = moonPower * n * (0.2 + 0.8 * mainAbove) * (moon.elevation > 0 ? 1 : 0);
       this.sun.diffuse = new Color3(0.55, 0.65, 0.9);
       this.sun.specular = new Color3(0.5, 0.6, 0.85);
@@ -876,7 +877,8 @@ export class PreviewScene {
     // видны постройки и рельеф. Раньше было 0.16 — остров превращался в силуэт.
     // Замер: при 0.3 остров в полночь давал 25 против 115 днём — читался как
     // чёрное пятно. 0.42 поднимает до различимого рельефа, оставаясь ночью.
-    this.hemi.intensity = 0.6 * (1 - n) + 0.42 * n;
+    // Ночью общая подсветка тоже по фазе луны, иначе ночь читалась как пасмурный день.
+    this.hemi.intensity = 0.6 * (1 - n) + (0.16 + 0.26 * moon.illumination) * n;
     // Земля ночью не гаснет в ноль: иначе нижние грани построек пропадают.
     this.hemi.groundColor = new Color3(0.3, 0.5, 0.56).scale(1 - n * 0.5);
 
