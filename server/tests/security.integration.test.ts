@@ -214,17 +214,39 @@ describe("вход и перебор паролей", () => {
     expect(wrongPassword.json()).toEqual(noSuchUser.json());
   });
 
-  it("на вход нет ограничения числа попыток", async () => {
-    // Это фиксация текущего поведения: rate limit стоит только на коды
-    // подтверждения и сброс пароля. 30 попыток подряд проходят без 429.
+  it("перебор пароля упирается в лимит попыток", async () => {
+    // 10 неудачных попыток в минуту на адрес. Одиннадцатая получает 429,
+    // иначе пароль можно перебирать без препятствий.
     const s = await session();
     const codes: number[] = [];
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 12; i++) {
       const res = await call("POST", "/auth/login", undefined, { email: s.email, password: `wrong-${i}` });
       codes.push(res.statusCode);
     }
-    expect(codes.filter((c) => c === 429)).toHaveLength(0);
-    expect(codes.every((c) => c === 401)).toBe(true);
+    expect(codes.slice(0, 10).every((c) => c === 401)).toBe(true);
+    expect(codes[10]).toBe(429);
+    expect(codes[11]).toBe(429);
+  }, 60_000);
+
+  it("после исчерпания лимита верный пароль тоже не пускает", async () => {
+    // Иначе лимит обходится перебором с известным ответом: смысл в том,
+    // чтобы подбор остановился целиком, а не только для неверных попыток.
+    const s = await session();
+    for (let i = 0; i < 11; i++) {
+      await call("POST", "/auth/login", undefined, { email: s.email, password: `wrong-${i}` });
+    }
+    const res = await call("POST", "/auth/login", undefined, { email: s.email, password: "security-password-123" });
+    expect(res.statusCode).toBe(429);
+  }, 60_000);
+
+  it("лимит привязан к адресу: чужой аккаунт не страдает", async () => {
+    const blocked = await session();
+    const fine = await session();
+    for (let i = 0; i < 11; i++) {
+      await call("POST", "/auth/login", undefined, { email: blocked.email, password: `wrong-${i}` });
+    }
+    expect((await call("POST", "/auth/login", undefined, { email: blocked.email, password: "security-password-123" })).statusCode).toBe(429);
+    expect((await call("POST", "/auth/login", undefined, { email: fine.email, password: "security-password-123" })).statusCode).toBe(200);
   }, 60_000);
 
   it("неподтверждённый адрес не пускает в игру", async () => {

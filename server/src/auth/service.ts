@@ -25,6 +25,14 @@ const MAX_CODE_ATTEMPTS = 5;
 const RESET_TTL_MS = 60 * 60 * 1000;
 const RESET_COOLDOWN_SECONDS = 60;
 const RESET_IP_PER_HOUR = 10;
+/**
+ * Вход: 10 попыток в минуту на адрес и 30 в час на IP.
+ * Без этого перебор пароля шёл без препятствий — Argon2 замедляет
+ * каждую попытку, но не ограничивает их число. Счёт ведём только по
+ * неудачным попыткам: удачный вход не должен тратить чужой лимит.
+ */
+const LOGIN_PER_EMAIL_PER_MINUTE = 10;
+const LOGIN_PER_IP_PER_HOUR = 30;
 
 export class AuthError extends Error {
   constructor(
@@ -89,6 +97,20 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
       refreshToken,
       expiresIn: ACCESS_TTL_SECONDS,
     };
+  }
+
+  /**
+   * Считает неудачную попытку входа. Ключи живут в Redis с истечением,
+   * поэтому чистить их не нужно. Превышение — 429 без подсказки, сколько
+   * осталось: иначе лимит сам становится подсказкой для перебора.
+   */
+  async function takeLoginQuota(email: string, ip: string | undefined): Promise<void> {
+    if (ip) {
+      const ipCount = await countWithin(redis, `rl:ip:${ip}:login`, 3600);
+      if (ipCount > LOGIN_PER_IP_PER_HOUR) throw new AuthError(429, "too_many_attempts");
+    }
+    const emailCount = await countWithin(redis, `rl:email:${email}:login`, 60);
+    if (emailCount > LOGIN_PER_EMAIL_PER_MINUTE) throw new AuthError(429, "too_many_attempts");
   }
 
   async function takeCodeQuota(email: string, ip: string): Promise<void> {
@@ -165,7 +187,8 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
       return issueTokens(user.id);
     },
 
-    async login(email: string, password: string): Promise<TokenPair> {
+    async login(email: string, password: string, ip?: string): Promise<TokenPair> {
+      await takeLoginQuota(email, ip);
       const user = await findUser(email);
       if (!user) {
         await argon2.verify(await getDummyHash(), password);

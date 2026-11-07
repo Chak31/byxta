@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@buhta/shared": "*",
+    "@fastify/cors": "^11.4.1",
     "argon2": "^0.45.2",
     "drizzle-orm": "^0.44.5",
     "fastify": "^5.6.0",

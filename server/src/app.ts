@@ -1,4 +1,5 @@
 import Fastify, { type FastifyError } from "fastify";
+import cors from "@fastify/cors";
 import type { Redis } from "ioredis";
 import { sql } from "drizzle-orm";
 import type { Db } from "./db";
@@ -21,6 +22,16 @@ export interface Deps {
 
 export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }: Deps) {
   const app = Fastify({ logger: false });
+
+  // Клиент в разработке ходит через прокси Vite, но после выкладки он будет
+  // обращаться к API напрямую с того же домена. Разрешаем ровно один
+  // источник из конфига, а не "*": иначе чужой сайт сможет читать ответы
+  // от имени вошедшего игрока.
+  app.register(cors, {
+    origin: webOrigin ?? false,
+    credentials: false,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  });
 
   app.setErrorHandler((err: FastifyError, _req, reply) => {
     if (err instanceof AuthError || err instanceof BuildError) {
@@ -46,7 +57,7 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   registerAuthRoutes(app, { auth, db, jwtSecret });
 
   const build = createBuildService(db);
-  registerWorldRoutes(app, { clock: createWorldClock(db), jwtSecret });
+  registerWorldRoutes(app, { clock: createWorldClock(db), jwtSecret, allowWrite: exposeCode });
   registerBuildRoutes(app, { build, db, jwtSecret });
 
   return app;

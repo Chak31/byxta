@@ -87,7 +87,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { auth: AuthServi
         },
       },
     },
-    async (req) => auth.login(normalize(req.body.email), req.body.password),
+    async (req) => auth.login(normalize(req.body.email), req.body.password, req.ip),
   );
 
   app.post<{ Body: { refreshToken: string } }>(

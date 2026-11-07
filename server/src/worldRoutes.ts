@@ -4,16 +4,30 @@ import { AuthError } from "./auth/service";
 import type { WorldClock } from "./worldClock";
 
 /**
- * Мировое время. Читать может любой, менять — только вошедший игрок.
- * Часы общие на весь мир, поэтому смена скорости или времени видна всем.
+ * Мировое время. Читать может любой — от этого зависит стартовый экран
+ * до входа. Менять — только при включённой отладочной панели.
+ *
+ * Часы общие на весь мир: смена скорости или перемотка видны всем игрокам
+ * сразу. Поэтому запись закрыта: крутить солнце должен только разработчик
+ * на своей машине, а не любой вошедший игрок. Признак разработки — тот же,
+ * что открывает код подтверждения в письме: DEV_EXPOSE_CODE=1.
  */
-export function registerWorldRoutes(app: FastifyInstance, deps: { clock: WorldClock; jwtSecret: string }) {
-  const { clock, jwtSecret } = deps;
+export function registerWorldRoutes(
+  app: FastifyInstance,
+  deps: { clock: WorldClock; jwtSecret: string; allowWrite: boolean },
+) {
+  const { clock, jwtSecret, allowWrite } = deps;
 
   async function requireUser(authorization: string | undefined): Promise<void> {
     const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
     const userId = token ? await verifyAccessToken(token, jwtSecret) : null;
     if (!userId) throw new AuthError(401, "unauthorized");
+  }
+
+  /** Запись времени: сначала права, потом проверка, что это разработка. */
+  async function requireWriteAccess(authorization: string | undefined): Promise<void> {
+    await requireUser(authorization);
+    if (!allowWrite) throw new AuthError(403, "world_time_read_only");
   }
 
   app.get("/world/time", async () => clock.now());
@@ -30,7 +44,7 @@ export function registerWorldRoutes(app: FastifyInstance, deps: { clock: WorldCl
       },
     },
     async (req) => {
-      await requireUser(req.headers.authorization);
+      await requireWriteAccess(req.headers.authorization);
       return clock.setSpeed(req.body.speed);
     },
   );
@@ -47,7 +61,7 @@ export function registerWorldRoutes(app: FastifyInstance, deps: { clock: WorldCl
       },
     },
     async (req) => {
-      await requireUser(req.headers.authorization);
+      await requireWriteAccess(req.headers.authorization);
       return clock.setHours(req.body.hours);
     },
   );

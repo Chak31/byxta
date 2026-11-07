@@ -26,7 +26,11 @@ const mailer: Mailer = {
   async sendPasswordReset() {},
 };
 
-const app = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: false });
+// Запись времени разрешена только в разработке, то есть при exposeCode.
+// Здесь включаем его — тесты проверяют саму логику часов.
+const app = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: true });
+// То же приложение, но как на проде: панель отладки выключена.
+const prodApp = buildApp({ db, redis, mailer, jwtSecret: config.jwtSecret, exposeCode: false });
 
 /** Исходное состояние строки — вернём после каждого теста, чтобы не портить мир. */
 let original: { startedAt: Date; startHours: number; speed: number };
@@ -48,6 +52,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await app.close();
+  await prodApp.close();
   redis.disconnect();
   await pool.end();
 });
@@ -87,7 +92,7 @@ async function userToken(): Promise<string> {
       async sendPasswordReset() {},
     },
     jwtSecret: config.jwtSecret,
-    exposeCode: false,
+    exposeCode: true,
   });
   await app2.ready();
   await app2.inject({
@@ -264,12 +269,50 @@ describe("PUT /world/hours", () => {
 });
 
 describe("доступ к записи времени", () => {
-  it("любой вошедший игрок может менять общее время", async () => {
-    // Это текущее behaviour, зафиксированное тестом осознанно: панель
-    // отладки тоже ходит сюда обычным токеном игрока. Если доступ сузят
-    // до админа, тест должен упасть — тогда его надо переписать.
+  it("в разработке вошедший игрок может менять общее время", async () => {
     const token = await userToken();
     expect((await call("PUT", "/world/speed", token, { speed: 1 })).statusCode).toBe(200);
     expect((await call("PUT", "/world/hours", token, { hours: 10 })).statusCode).toBe(200);
+  });
+
+  it("на проде запись закрыта, даже с верным токеном", async () => {
+    // Часы общие на весь мир: если пускать любого игрока, один перемотает
+    // солнце всем. Поэтому запись требует признака разработки.
+    const token = await userToken();
+    const speed = await prodApp.inject({
+      method: "PUT",
+      url: "/world/speed",
+      payload: { speed: 300 },
+      headers: { authorization: `Bearer ${token}` },
+      remoteAddress: ip(),
+    });
+    expect(speed.statusCode).toBe(403);
+    expect(speed.json()).toEqual({ error: "world_time_read_only" });
+
+    const hours = await prodApp.inject({
+      method: "PUT",
+      url: "/world/hours",
+      payload: { hours: 3 },
+      headers: { authorization: `Bearer ${token}` },
+      remoteAddress: ip(),
+    });
+    expect(hours.statusCode).toBe(403);
+  });
+
+  it("на проде запись без токена отклоняется как неавторизованная, а не как запрещённая", async () => {
+    // Порядок важен: сначала аутентификация, потом права. Иначе ответ
+    // подсказывает, что эндпоинт существует и защищён иначе.
+    const res = await prodApp.inject({
+      method: "PUT",
+      url: "/world/speed",
+      payload: { speed: 1 },
+      remoteAddress: ip(),
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("на проде чтение времени по-прежнему открыто", async () => {
+    const res = await prodApp.inject({ method: "GET", url: "/world/time", remoteAddress: ip() });
+    expect(res.statusCode).toBe(200);
   });
 });
