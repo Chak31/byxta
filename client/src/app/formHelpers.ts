@@ -62,3 +62,17 @@ export function bindCapsLock(root: ParentNode): void {
 export function isEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
+
+/** Ник: 3-16 символов, буквы, цифры, подчёркивание и дефис. */
+export function isNickname(value: string): boolean {
+  return /^[A-Za-z0-9А-Яа-яЁё_-]{3,16}$/.test(value);
+}
+
+/** Что не так с ником. Пустая строка — ник подходит. */
+export function nicknameProblem(value: string): string {
+  if (!value) return "";
+  if (value.length < 3) return "Не короче 3 символов";
+  if (value.length > 16) return "Не длиннее 16 символов";
+  if (!isNickname(value)) return "Только буквы, цифры, дефис и подчёркивание";
+  return "";
+}

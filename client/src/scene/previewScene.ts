@@ -80,6 +80,7 @@ export class PreviewScene {
   private showcase = false;
   private buildMode = false;
   private driftObserver: Observer<Scene> | null = null;
+  private canvasEl!: HTMLCanvasElement;
   /** Вызывается после постановки здания — чтобы сохранить его на сервере. */
   onBuildingPlaced: ((placed: { id: string; anchorI: number; anchorJ: number; rot: Rotation }) => void) | null = null;
 
@@ -105,6 +106,7 @@ export class PreviewScene {
       new Vector3(0, plateau * 0.45, 0),
       this.scene,
     );
+    this.canvasEl = canvas;
     this.camera.attachControl(canvas, true);
     this.camera.panningSensibility = 0;
     this.camera.lowerBetaLimit = 0.34;
@@ -251,14 +253,16 @@ export class PreviewScene {
   setShowcase(enabled: boolean) {
     if (this.showcase === enabled) return;
     this.showcase = enabled;
-    if (enabled) {
-      this.setGridVisible(false);
-      this.setBuildableVisible(false);
-      this.setWavePreset("calm");
-      this.setSpectrumSize(40);
-      this.setColorPreset("turquoise");
-      this.setSky({ time: "sunset", cover: "dense", cloudShadow: true });
-    }
+    if (!enabled) return;
+
+    // Волны, цвет воды, небо и кадр ставит applyTuning при создании сцены.
+    // Здесь их переставлять нельзя: setWavePreset и setSpectrumSize пересобирают
+    // материал воды (ShaderMaterial создаётся заново), и картинка мигает при
+    // каждом переходе между формами.
+    this.setGridVisible(false);
+    this.setBuildableVisible(false);
+    // На экране входа камера стоит на месте: вращать нечего.
+    this.camera.detachControl();
   }
 
   /**
@@ -675,6 +679,11 @@ export class PreviewScene {
       radius: this.camera.radius,
       targetY: this.camera.target.y,
     };
+  }
+
+  /** Вернуть вращение камеры мышью. Нужно внутри игры, на экране входа оно выключено. */
+  enableCameraControl(): void {
+    if (!this.camera.inputs.attachedToElement) this.camera.attachControl(this.canvasEl, true);
   }
 
   /** Включить или выключить покачивание камеры. */

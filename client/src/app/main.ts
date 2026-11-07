@@ -19,14 +19,20 @@ import {
   ICON_GOOGLE,
   ICON_LOCK,
   ICON_MAIL,
-  ICON_SWAP,
+  ICON_USER,
   ICON_VK,
   ICON_WARN,
   ICON_YANDEX,
 } from "./icons";
-import { bindCapsLock, bindPasswordToggle, isEmail, passwordStrength } from "./formHelpers";
+import {
+  bindCapsLock,
+  bindPasswordToggle,
+  isEmail,
+  nicknameProblem,
+  passwordStrength,
+} from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
-import { applyTuning, loadTuning, mountTuning, type TuningPanel } from "./tuningPanel";
+import { applyTuning, loadTuning } from "./tuningPanel";
 import "./app.css";
 
 const SIZE = 40;
@@ -39,13 +45,6 @@ const ui = document.getElementById("ui") as HTMLDivElement;
 const canvas = document.getElementById("app") as HTMLCanvasElement;
 const fade = document.getElementById("fade") as HTMLDivElement;
 const scrim = document.getElementById("scrim") as HTMLDivElement;
-
-let tuning: TuningPanel | null = null;
-
-function openTuning(): void {
-  tuning ??= mountTuning(() => getIslandScene());
-  tuning.show();
-}
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "Неверная почта или пароль",
@@ -92,7 +91,8 @@ function devHint(devCode?: string): string {
 }
 
 function readTheme(): AuthTheme {
-  return localStorage.getItem(THEME_KEY) === "clean" ? "clean" : "window";
+  // Тема одна — вид на игру. Переключателя больше нет.
+  return "window";
 }
 
 function applyTheme(theme: AuthTheme): void {
@@ -148,10 +148,6 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
 
   ui.innerHTML = `
     <section class="auth">
-      <button type="button" class="theme-toggle" id="themeToggle" title="Поменять фон">
-        ${ICON_SWAP}<span>${theme === "window" ? "Чистый фон" : "Вид на игру"}</span>
-      </button>
-      <button type="button" class="tune-toggle" id="tuneToggle" title="Настроить кадр">Настроить кадр</button>
       <div class="auth__panel">
         <header class="brand">
           <div class="brand__mark" aria-hidden="true"></div>
@@ -165,6 +161,19 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
         <p class="auth__sub">${isRegister ? "Шесть цифр на почту — и вы на острове." : "Введите почту и пароль, чтобы продолжить."}</p>
 
         <form id="authForm" class="form" novalidate>
+          ${
+            isRegister
+              ? `<div class="field" data-field="nickname">
+            <label for="nickname">Никнейм</label>
+            <div class="input-wrap">
+              <span class="input-icon">${ICON_USER}</span>
+              <input id="nickname" name="nickname" type="text" required minlength="3" maxlength="16"
+                autocomplete="username" placeholder="Капитан" spellcheck="false">
+            </div>
+            <p class="field__note" data-note="nickname">Так вас увидят другие игроки</p>
+          </div>`
+              : ""
+          }
           <div class="field" data-field="email">
             <label for="email">Почта</label>
             <div class="input-wrap">
@@ -241,9 +250,6 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
 
   bindPasswordToggle(ui);
   bindCapsLock(ui);
-  bindThemeToggle(mode);
-
-  (document.getElementById("tuneToggle") as HTMLButtonElement).onclick = () => openTuning();
 
   (document.querySelector("[data-mode]") as HTMLButtonElement | null)?.addEventListener("click", (e) => {
     const next = (e.currentTarget as HTMLButtonElement).dataset.mode as "register" | "login";
@@ -274,6 +280,14 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
     return ok;
   };
 
+  (document.getElementById("nickname") as HTMLInputElement | null)?.addEventListener("input", (e) => {
+    const el = e.target as HTMLInputElement;
+    const problem = nicknameProblem(el.value.trim());
+    markField("nickname", el.value ? (problem ? "error" : "ok") : "");
+    const note = ui.querySelector<HTMLElement>('[data-note="nickname"]');
+    if (note) note.textContent = problem || "Так вас увидят другие игроки";
+  });
+
   (document.getElementById("confirm") as HTMLInputElement | null)?.addEventListener("input", (e) => {
     checkConfirm((e.target as HTMLInputElement).value);
   });
@@ -291,7 +305,16 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
     const email = String(data.get("email") ?? "").trim().toLowerCase();
     const password = String(data.get("password") ?? "");
     setError("");
+    const nickname = String(data.get("nickname") ?? "").trim();
 
+    if (isRegister) {
+      const problem = nicknameProblem(nickname);
+      if (problem) {
+        setError(problem, "email");
+        markField("nickname", "error");
+        return;
+      }
+    }
     if (!isEmail(email)) {
       setError("Похоже, в почте опечатка", "email");
       return;
@@ -316,7 +339,7 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
     submitBtn.disabled = true;
     try {
       if (isRegister) {
-        const sent = await post<CodeSent>("/auth/register", { email, password });
+        const sent = await post<CodeSent>("/auth/register", { email, password, nickname });
         showCode(email, sent.devCode);
       } else {
         const tokens = await post<TokenPair>("/auth/login", { email, password });
@@ -330,6 +353,13 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
         return;
       }
       const code = err instanceof ApiError ? err.code : "";
+      if (code === "nickname_taken") {
+        setError(errorText(err), "email");
+        markField("nickname", "error");
+        const note = ui.querySelector<HTMLElement>('[data-note="nickname"]');
+        if (note) note.textContent = "Этот ник уже занят";
+        return;
+      }
       if (code === "email_already_registered") {
         setError(errorText(err), "email");
         const extra = document.getElementById("errExtra");
@@ -354,15 +384,6 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
       submitBtn.classList.remove("is-busy");
       submitBtn.disabled = false;
     }
-  };
-}
-
-function bindThemeToggle(mode: "register" | "login"): void {
-  const toggle = document.getElementById("themeToggle") as HTMLButtonElement;
-  toggle.onclick = () => {
-    const next: AuthTheme = readTheme() === "window" ? "clean" : "window";
-    localStorage.setItem(THEME_KEY, next);
-    showAuth(mode);
   };
 }
 
@@ -762,6 +783,8 @@ function showIsland(islandId: string): void {
   scene.setShowcase(false);
   scene.setIsland(islandId);
   scene.resetCamera();
+  // В игре остров надо осматривать, поэтому вращение включаем обратно.
+  scene.enableCameraControl();
   canvas.hidden = false;
   canvas.classList.remove("is-blurred");
   scrim.hidden = true;

@@ -21,3 +21,5 @@ export const ICON_VK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12
 export const ICON_YANDEX = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M12 3c3 0 5 1.6 5 4.4 0 2.6-1.7 4-4.3 4H12"/></svg>`;
 
 export const ICON_GOOGLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12.2c0-.6-.05-1.2-.15-1.7H12v3.4h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.6-3.9 2.6-6.6Z"/><path d="M12 21c2.4 0 4.4-.8 5.9-2.2l-2.9-2.2c-.8.5-1.8.9-3 .9a5.3 5.3 0 0 1-5-3.6H4v2.3A9 9 0 0 0 12 21Z"/><path d="M7 13.9a5.4 5.4 0 0 1 0-3.5V8.1H4a9 9 0 0 0 0 8.1z"/><path d="M12 6.6c1.3 0 2.5.5 3.4 1.3l2.5-2.5A9 9 0 0 0 4 8.1l3 2.3a5.3 5.3 0 0 1 5-3.8Z"/></svg>`;
+
+export const ICON_USER = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-5.6 7-5.6s7 2 7 5.6"/></svg>`;

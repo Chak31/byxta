@@ -5,6 +5,9 @@ export const app = pgSchema("app");
 export const users = app.table("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
+  // Ник виден другим игрокам. Уникальность без учёта регистра — отдельным
+  // индексом lower(nickname) в миграции 0005.
+  nickname: text("nickname").notNull(),
   passwordHash: text("password_hash").notNull(),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   islandId: text("island_id"),

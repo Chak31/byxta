@@ -51,7 +51,11 @@ async function call(method: string, url: string, token?: string, body?: unknown)
 /** Пользователь с выбранным островом. */
 async function islandUser(): Promise<{ token: string; islandId: string }> {
   const email = `build-${randomUUID()}@example.test`;
-  await call("POST", "/auth/register", undefined, { email, password: "build-password-123" });
+  await call("POST", "/auth/register", undefined, {
+    email,
+    password: "build-password-123",
+    nickname: `build-${randomUUID().slice(0, 8)}`,
+  });
   const verify = await call("POST", "/auth/verify", undefined, { email, code: sent.get(email) });
   const token = (verify.json() as { accessToken: string }).accessToken;
 
@@ -85,7 +89,11 @@ describe("buildings", () => {
 
   it("без выбранного острова постройка отклоняется", async () => {
     const email = `noisland-${randomUUID()}@example.test`;
-    await call("POST", "/auth/register", undefined, { email, password: "build-password-123" });
+    await call("POST", "/auth/register", undefined, {
+    email,
+    password: "build-password-123",
+    nickname: `build-${randomUUID().slice(0, 8)}`,
+  });
     const verify = await call("POST", "/auth/verify", undefined, { email, code: sent.get(email) });
     const token = (verify.json() as { accessToken: string }).accessToken;
 

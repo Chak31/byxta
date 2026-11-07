@@ -45,6 +45,10 @@ function freshEmail(): string {
   return `user-${randomUUID()}@example.test`;
 }
 
+function freshNick(): string {
+  return `sea-${randomUUID().slice(0, 8)}`;
+}
+
 function ip(): string {
   return `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
 }
@@ -53,8 +57,8 @@ async function post(url: string, body: Record<string, unknown>, remoteAddress = 
   return await app.inject({ method: "POST", url, payload: body, remoteAddress });
 }
 
-async function register(email: string, password = "correct-horse-battery") {
-  const res = await post("/auth/register", { email, password });
+async function register(email: string, password = "correct-horse-battery", nickname?: string) {
+  const res = await post("/auth/register", { email, password, nickname: nickname ?? freshNick() });
   expect(res.statusCode).toBe(202);
   return sent.get(email)!.code;
 }
@@ -129,7 +133,7 @@ describe("auth: регистрация и подтверждение", () => {
     const email = freshEmail();
     await registerAndVerify(email);
     const before = sent.get(email)!.count;
-    const res = await post("/auth/register", { email, password: "another-password" });
+    const res = await post("/auth/register", { email, password: "another-password", nickname: freshNick() });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: "email_already_registered" });
     expect(sent.get(email)!.count).toBe(before);
@@ -189,11 +193,68 @@ describe("auth: refresh-токены", () => {
   });
 });
 
+describe("auth: никнейм", () => {
+  it("ник короче 3 символов → 400", async () => {
+    const res = await post("/auth/register", {
+      email: freshEmail(),
+      password: "correct-horse-battery",
+      nickname: "ab",
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("ник с недопустимыми символами → 400", async () => {
+    const res = await post("/auth/register", {
+      email: freshEmail(),
+      password: "correct-horse-battery",
+      nickname: "капитан!",
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("занятый ник не даёт зарегистрироваться, даже другим регистром", async () => {
+    const nick = `pirate-${randomUUID().slice(0, 8)}`;
+    await register(freshEmail(), "correct-horse-battery", nick);
+
+    const sameCase = await post("/auth/register", {
+      email: freshEmail(),
+      password: "correct-horse-battery",
+      nickname: nick,
+    });
+    expect(sameCase.statusCode).toBe(409);
+    expect(sameCase.json()).toEqual({ error: "nickname_taken" });
+
+    const upperCase = await post("/auth/register", {
+      email: freshEmail(),
+      password: "correct-horse-battery",
+      nickname: nick.toUpperCase(),
+    });
+    expect(upperCase.statusCode).toBe(409);
+    expect(upperCase.json()).toEqual({ error: "nickname_taken" });
+  });
+
+  it("после подтверждения /auth/me отдаёт ник", async () => {
+    const email = freshEmail();
+    const nick = `captain-${randomUUID().slice(0, 8)}`;
+    const code = await register(email, "correct-horse-battery", nick);
+    const verify = await post("/auth/verify", { email, code });
+    const { accessToken } = verify.json() as { accessToken: string };
+
+    const me = await app.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toMatchObject({ email, nickname: nick });
+  });
+});
+
 describe("auth: валидация", () => {
   it("некорректный email и короткий пароль → 400", async () => {
-    const badEmail = await post("/auth/register", { email: "not-an-email", password: "long-enough-pass" });
+    const badEmail = await post("/auth/register", { email: "not-an-email", password: "long-enough-pass", nickname: freshNick() });
     expect(badEmail.statusCode).toBe(400);
-    const shortPass = await post("/auth/register", { email: freshEmail(), password: "short" });
+    const shortPass = await post("/auth/register", { email: freshEmail(), password: "short", nickname: freshNick() });
     expect(shortPass.statusCode).toBe(400);
   });
 
@@ -209,7 +270,7 @@ describe("auth: dev-режим кода", () => {
     const res = await appWithDevCode.inject({
       method: "POST",
       url: "/auth/register",
-      payload: { email, password: "correct-horse-battery" },
+      payload: { email, password: "correct-horse-battery", nickname: freshNick() },
       remoteAddress: ip(),
     });
     expect(res.statusCode).toBe(202);
@@ -219,7 +280,7 @@ describe("auth: dev-режим кода", () => {
   });
 
   it("без DEV_EXPOSE_CODE код в ответе не возвращается", async () => {
-    const res = await post("/auth/register", { email: freshEmail(), password: "correct-horse-battery" });
+    const res = await post("/auth/register", { email: freshEmail(), password: "correct-horse-battery", nickname: freshNick() });
     expect(res.statusCode).toBe(202);
     expect(res.json()).toEqual({ status: "code_sent" });
   });
@@ -346,7 +407,7 @@ describe("auth: повторная регистрация на занятую п
   it("подтверждённая почта даёт 409, а не молчание", async () => {
     const email = freshEmail();
     await registerAndVerify(email);
-    const again = await post("/auth/register", { email, password: "another-password-12" });
+    const again = await post("/auth/register", { email, password: "another-password-12", nickname: freshNick() });
     expect(again.statusCode).toBe(409);
     expect(again.json()).toEqual({ error: "email_already_registered" });
   });
@@ -354,7 +415,7 @@ describe("auth: повторная регистрация на занятую п
   it("пароль подтверждённой почты не меняется через повторную регистрацию", async () => {
     const email = freshEmail();
     await registerAndVerify(email, "correct-horse-battery");
-    await post("/auth/register", { email, password: "attacker-password-1" });
+    await post("/auth/register", { email, password: "attacker-password-1", nickname: freshNick() });
     const bad = await post("/auth/login", { email, password: "attacker-password-1" });
     expect(bad.statusCode).toBe(401);
     const good = await post("/auth/login", { email, password: "correct-horse-battery" });

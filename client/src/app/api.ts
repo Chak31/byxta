@@ -17,6 +17,7 @@ export interface CodeSent {
 export interface Me {
   id: string;
   email: string;
+  nickname: string;
   islandId: string | null;
 }
 

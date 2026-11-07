@@ -60,6 +60,16 @@ function getDummyHash(): Promise<string> {
   return dummyHash;
 }
 
+/** Ник занят, если есть у другого игрока. Регистр не важен. */
+async function ensureNicknameFree(db: Db, nickname: string, selfId?: string): Promise<void> {
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`lower(${users.nickname}) = lower(${nickname})`)
+    .limit(1);
+  if (row && row.id !== selfId) throw new AuthError(409, "nickname_taken");
+}
+
 export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, webOrigin = "http://localhost:5173" }: AuthDeps) {
   async function findUser(email: string) {
     const [row] = await db.select().from(users).where(eq(users.email, email)).limit(1);
@@ -104,16 +114,18 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
   }
 
   return {
-    async register(email: string, password: string, ip: string): Promise<CodeSent> {
+    async register(email: string, password: string, nickname: string, ip: string): Promise<CodeSent> {
       const existing = await findUser(email);
       // Подтверждённую почту не перезаписываем: иначе любой мог бы сменить пароль чужого аккаунта.
       if (existing?.emailVerifiedAt) throw new AuthError(409, "email_already_registered");
 
+      await ensureNicknameFree(db, nickname, existing?.id);
+
       const passwordHash = await argon2.hash(password);
       if (existing) {
-        await db.update(users).set({ passwordHash }).where(eq(users.id, existing.id));
+        await db.update(users).set({ passwordHash, nickname }).where(eq(users.id, existing.id));
       } else {
-        await db.insert(users).values({ email, passwordHash });
+        await db.insert(users).values({ email, passwordHash, nickname });
       }
       return issueCode(email, ip);
     },

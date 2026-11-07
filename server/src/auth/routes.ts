@@ -8,6 +8,13 @@ import { verifyAccessToken } from "./tokens";
 
 const emailSchema = { type: "string", maxLength: 254, pattern: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" };
 const passwordSchema = { type: "string", minLength: 8, maxLength: 200 };
+// Ник: 3-16 символов, буквы, цифры, подчёркивание и дефис.
+const nicknameSchema = {
+  type: "string",
+  minLength: 3,
+  maxLength: 16,
+  pattern: "^[A-Za-z0-9А-Яа-яЁё_-]+$",
+};
 const codeSchema = { type: "string", pattern: "^[0-9]{6}$" };
 const islandIds = PREVIEW_ISLANDS.map((i) => i.id);
 
@@ -22,19 +29,24 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { auth: AuthServi
     return userId;
   }
 
-  app.post<{ Body: { email: string; password: string } }>(
+  app.post<{ Body: { email: string; password: string; nickname: string } }>(
     "/auth/register",
     {
       schema: {
         body: {
           type: "object",
-          required: ["email", "password"],
-          properties: { email: emailSchema, password: passwordSchema },
+          required: ["email", "password", "nickname"],
+          properties: { email: emailSchema, password: passwordSchema, nickname: nicknameSchema },
         },
       },
     },
     async (req, reply) => {
-      const sent = await auth.register(normalize(req.body.email), req.body.password, req.ip);
+      const sent = await auth.register(
+        normalize(req.body.email),
+        req.body.password,
+        req.body.nickname.trim(),
+        req.ip,
+      );
       return reply.code(202).send({ status: "code_sent", ...sent });
     },
   );
@@ -126,7 +138,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { auth: AuthServi
   app.get("/auth/me", async (req) => {
     const userId = await currentUserId(req.headers.authorization);
     const [user] = await db
-      .select({ id: users.id, email: users.email, islandId: users.islandId })
+      .select({ id: users.id, email: users.email, nickname: users.nickname, islandId: users.islandId })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
