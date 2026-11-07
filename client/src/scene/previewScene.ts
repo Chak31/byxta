@@ -28,10 +28,10 @@ import {
   type ColorPresetName,
   type HorizonMode,
   type SkyOptions,
-  type TimeMode,
   type WaterHandle,
 } from "../core/waterSurface";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
+import { advanceHours, sunAt } from "@buhta/shared/gametime";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
@@ -71,10 +71,18 @@ export class PreviewScene {
   private seabed!: Mesh;
   private seabedFade: ShaderMaterial | null = null;
   private horizonMode: HorizonMode = "trim";
-  private skyTime: TimeMode = "noon";
+  private skyHours = 12;
   private colorName: ColorPresetName = "reference";
   private readonly shadows: ShadowGenerator;
-  private readonly sunDirection = new Vector3(-0.38, -0.72, 0.32).normalize();
+  private sunDirection = new Vector3(-0.38, -0.72, 0.32).normalize();
+  private sun!: DirectionalLight;
+  private hemi!: HemisphericLight;
+  /** Игровые часы: 0–24. Идут только внутри игры, на экране входа стоят. */
+  private gameHours = 12;
+  private clockOn = false;
+  private lastTick = 0;
+  /** Множитель для проверки цикла: 60 — сутки за 4 минуты. */
+  private timeSpeed = 1;
   private gridVisible = false;
   private buildVisible = false;
   private showcase = false;
@@ -90,7 +98,10 @@ export class PreviewScene {
     this.segments = segments;
 
     this.engine = new Engine(canvas, true, {
-      preserveDrawingBuffer: true,
+      // preserveDrawingBuffer держим выключенным: с ним браузер обязан копировать
+      // содержимое канвы после каждого кадра, и любая перерисовка DOM над сценой
+      // показывает пустой буфер — это и было мерцание фона.
+      preserveDrawingBuffer: false,
       stencil: true,
       antialias: true,
       adaptToDeviceRatio: true,
@@ -116,17 +127,17 @@ export class PreviewScene {
     this.camera.wheelPrecision = 16;
     this.camera.wheelDeltaPercentage = 0.02;
 
-    const hemi = new HemisphericLight("hemi", new Vector3(0.15, 1, 0.1), this.scene);
-    hemi.intensity = 0.6;
-    hemi.groundColor = new Color3(0.3, 0.5, 0.56);
+    this.hemi = new HemisphericLight("hemi", new Vector3(0.15, 1, 0.1), this.scene);
+    this.hemi.intensity = 0.6;
+    this.hemi.groundColor = new Color3(0.3, 0.5, 0.56);
 
-    const sun = new DirectionalLight("sun", this.sunDirection, this.scene);
-    sun.position = new Vector3(size * 0.6, size * 1.5, -size * 0.45);
-    sun.intensity = 1.15;
-    sun.shadowMinZ = 1;
-    sun.shadowMaxZ = size * 4;
+    this.sun = new DirectionalLight("sun", this.sunDirection, this.scene);
+    this.sun.position = new Vector3(size * 0.6, size * 1.5, -size * 0.45);
+    this.sun.intensity = 1.15;
+    this.sun.shadowMinZ = 1;
+    this.sun.shadowMaxZ = size * 4;
 
-    this.shadows = new ShadowGenerator(2048, sun);
+    this.shadows = new ShadowGenerator(2048, this.sun);
     this.shadows.usePoissonSampling = true;
     this.shadows.bias = 0.003;
     this.shadows.normalBias = 0.02;
@@ -178,6 +189,7 @@ export class PreviewScene {
     this.scene.onBeforeRenderObservable.add(() => {
       this.water?.update(performance.now() / 1000, this.camera.position);
       this.seabedFade?.setVector3("cameraPosition", this.camera.position);
+      this.tickClock();
     });
 
     this.engine.runRenderLoop(() => this.scene.render());
@@ -212,9 +224,14 @@ export class PreviewScene {
   }
 
   private applySeabedHorizon() {
-    const color = this.skyTime === "night"
-      ? new Color3(0.03, 0.05, 0.1)
-      : new Color3(...COLOR_PRESETS[this.colorName].horizon);
+    // Ночью дно уходит в тот же синий, что и небо, иначе край острова светится.
+    const day = COLOR_PRESETS[this.colorName].horizon;
+    const n = sunAt(this.skyHours).nightMix;
+    const color = new Color3(
+      day[0] + (0.03 - day[0]) * n,
+      day[1] + (0.05 - day[1]) * n,
+      day[2] + (0.1 - day[2]) * n,
+    );
     this.seabedFade?.setColor3("horizonColor", color);
   }
 
@@ -316,7 +333,7 @@ export class PreviewScene {
   }
 
   setSky(patch: Partial<SkyOptions>) {
-    if (patch.time) this.skyTime = patch.time;
+    if (patch.hours !== undefined) this.skyHours = patch.hours;
     this.applySeabedHorizon();
     this.water?.setSky(patch);
   }
@@ -670,6 +687,84 @@ export class PreviewScene {
     this.camera.radius = this.size * 0.78;
     this.camera.target.set(0, this.plateau * 0.45, 0);
   }
+
+  /** Текущее игровое время, 0–24. */
+  get hours(): number {
+    return this.gameHours;
+  }
+
+  /** Поставить время вручную. Цикл при этом не запускается. */
+  setHours(hours: number): void {
+    this.gameHours = hours;
+    this.applyTimeOfDay();
+  }
+
+  /** Запустить или остановить ход времени. На экране входа часы стоят. */
+  setClockRunning(on: boolean): void {
+    this.clockOn = on;
+    this.lastTick = performance.now();
+  }
+
+  /** Ускорение времени для проверки: 60 — сутки за четыре минуты. */
+  setTimeSpeed(speed: number): void {
+    this.timeSpeed = speed;
+  }
+
+  get clockRunning(): boolean {
+    return this.clockOn;
+  }
+
+  get timeSpeedValue(): number {
+    return this.timeSpeed;
+  }
+
+  /**
+   * Часы и свет. Меняются только униформы света, материал воды и шейдеры
+   * не пересобираются — иначе был бы рывок на каждом кадре.
+   */
+  private tickClock(): void {
+    const now = performance.now();
+    const delta = now - this.lastTick;
+    this.lastTick = now;
+    if (!this.clockOn) return;
+
+    const before = this.sunAtHours(this.gameHours).nightMix;
+    this.gameHours = advanceHours(this.gameHours, delta, this.timeSpeed);
+    const after = this.sunAtHours(this.gameHours).nightMix;
+
+    this.applyTimeOfDay();
+    this.onTimeChanged?.(this.gameHours);
+    // Небо и вода перекрашиваются не каждый кадр, а когда ночь заметно сдвинулась.
+    if (Math.abs(after - before) > 0.002) {
+      this.water?.setSky({ hours: this.gameHours });
+      this.applySeabedHorizon();
+    }
+  }
+
+  private sunAtHours(h: number) {
+    return sunAt(h);
+  }
+
+  /** Свет солнца и подсветка неба по текущему времени. */
+  private applyTimeOfDay(): void {
+    const sun = sunAt(this.gameHours);
+    const above = Math.max(0, sun.elevation);
+
+    // Направление света — от солнца к сцене.
+    this.sun.direction = new Vector3(-sun.to[0], -Math.max(sun.to[1], 0.12), -sun.to[2]).normalize();
+    this.sun.intensity = 1.2 * (1 - sun.nightMix) * (0.25 + 0.75 * above);
+    this.sun.diffuse = new Color3(sun.color[0], sun.color[1], sun.color[2]);
+
+    // Ночью остров видно: слабый холодный свет неба.
+    this.hemi.intensity = 0.6 * (1 - sun.nightMix) + 0.16 * sun.nightMix;
+    this.hemi.groundColor = new Color3(0.3, 0.5, 0.56).scale(1 - sun.nightMix * 0.72);
+
+    // При низком солнце тени мягче и светлее.
+    this.shadows.darkness = 0.42 + 0.3 * sun.nightMix;
+  }
+
+  /** Подписка на смену времени: интерфейс показывает часы. */
+  onTimeChanged: ((hours: number) => void) | null = null;
 
   /** Значения камеры для панели настройки: их подбирают на глаз и присылают обратно. */
   get cameraState() {

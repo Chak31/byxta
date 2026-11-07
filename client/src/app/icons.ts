@@ -23,3 +23,7 @@ export const ICON_YANDEX = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d=
 export const ICON_GOOGLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 12.2c0-.6-.05-1.2-.15-1.7H12v3.4h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.6-3.9 2.6-6.6Z"/><path d="M12 21c2.4 0 4.4-.8 5.9-2.2l-2.9-2.2c-.8.5-1.8.9-3 .9a5.3 5.3 0 0 1-5-3.6H4v2.3A9 9 0 0 0 12 21Z"/><path d="M7 13.9a5.4 5.4 0 0 1 0-3.5V8.1H4a9 9 0 0 0 0 8.1z"/><path d="M12 6.6c1.3 0 2.5.5 3.4 1.3l2.5-2.5A9 9 0 0 0 4 8.1l3 2.3a5.3 5.3 0 0 1 5-3.8Z"/></svg>`;
 
 export const ICON_USER = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.6 3.1-5.6 7-5.6s7 2 7 5.6"/></svg>`;
+
+export const ICON_GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.2M12 18.6v2.2M4.8 12H2.6M21.4 12h-2.2M7 7l-1.6-1.6M18.6 18.6 17 17M17 7l1.6-1.6M5.4 18.6 7 17"/></svg>`;
+export const ICON_HAMMER = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.5 19.5 10l-2 2-5.5-5.5z"/><path d="M12.6 9.2 5 16.8V20h3.2l7.6-7.6"/></svg>`;
+export const ICON_USER_CIRCLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19c.7-2.6 2.9-4 5.5-4s4.8 1.4 5.5 4"/></svg>`;

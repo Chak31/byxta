@@ -9,13 +9,13 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { makeWaves, oceanGlsl, type OceanParams, type SpectrumSize, type WavePresetName } from "@buhta/shared/ocean";
 import { islandRadiusGlsl, type IslandSpec } from "@buhta/shared/island";
+import { sunAt } from "@buhta/shared/gametime";
 
 const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
 export const POLAR_RADIUS = 300;
 const POLAR_SEGMENTS = 512;
 const SKY_RADIUS = 500;
-const SUN_COLOR: [number, number, number] = [1.0, 0.96, 0.86];
 
 export type ShoreMode = "analytic" | "depth";
 export type TransparencyMode = "none" | "fresnel" | "depth";
@@ -25,12 +25,12 @@ export type HorizonMode = "seabed" | "trim" | "fade";
 export type SpotMode = "plain" | "soft" | "foamLine" | "crisp";
 export type CloudMode = "off" | "shader";
 export type CoverMode = "clear" | "few" | "dense";
-export type TimeMode = "noon" | "morning" | "sunset" | "night";
 
 export interface SkyOptions {
   cloud: CloudMode;
   cover: CoverMode;
-  time: TimeMode;
+  /** Игровое время суток, 0–24. Из него считаются солнце, цвет и ночь. */
+  hours: number;
   cloudShadow: boolean;
   /** Угловой радиус диска солнца в радианах. 0.038 ≈ 2.2°, как было до правок. */
   sunDisk: number;
@@ -41,7 +41,7 @@ export interface SkyOptions {
 export const DEFAULT_SKY: SkyOptions = {
   cloud: "shader",
   cover: "few",
-  time: "noon",
+  hours: 12,
   cloudShadow: false,
   sunDisk: 0.038,
   sunIntensity: 12,
@@ -552,7 +552,7 @@ function buildSquareMesh(scene: Scene): Mesh {
 
 export function buildWater(
   scene: Scene,
-  sunDirection: Vector3,
+  _sunDirection: Vector3,
   islandSize: number,
   depthMap: BaseTexture,
   initialIsland: IslandSpec,
@@ -567,12 +567,8 @@ export function buildWater(
   let material: ShaderMaterial | null = null;
   const meshes: Partial<Record<EdgeMode, Mesh>> = {};
 
-  const sunFor = (t: TimeMode): { to: Vector3; color: Color3 } => {
-    if (t === "morning") return { to: new Vector3(0.75, 0.22, -0.6).normalize(), color: new Color3(1, 0.78, 0.55) };
-    if (t === "sunset") return { to: new Vector3(-0.2, 0.14, -0.97).normalize(), color: new Color3(1, 0.55, 0.32) };
-    if (t === "night") return { to: new Vector3(0.35, 0.6, -0.5).normalize(), color: new Color3(0.42, 0.52, 0.78) };
-    return { to: sunDirection.scale(-1).normalize(), color: new Color3(...SUN_COLOR) };
-  };
+  // Солнце больше не задаётся пресетами: одно вычисление по игровому времени.
+  const sunNow = () => sunAt(skyOpts.hours);
 
   const sky = MeshBuilder.CreateSphere("sky", { diameter: SKY_RADIUS * 2, segments: 24 }, scene);
   sky.infiniteDistance = true;
@@ -585,11 +581,11 @@ export function buildWater(
   sky.material = skyMaterial;
 
   const applySun = (mat: ShaderMaterial) => {
-    const sun = sunFor(skyOpts.time);
-    mat.setVector3("sunTo", sun.to);
-    mat.setColor3("sunColor", sun.color);
+    const sun = sunNow();
+    mat.setVector3("sunTo", new Vector3(sun.to[0], sun.to[1], sun.to[2]));
+    mat.setColor3("sunColor", new Color3(sun.color[0], sun.color[1], sun.color[2]));
     mat.setFloat("cloudCover", skyOpts.cloud === "shader" ? COVER_VALUE[skyOpts.cover] : 0);
-    mat.setFloat("nightMix", skyOpts.time === "night" ? 1 : 0);
+    mat.setFloat("nightMix", sunNow().nightMix);
     mat.setFloat("cloudShadow", skyOpts.cloudShadow && skyOpts.cloud === "shader" ? 1 : 0);
     mat.setFloat("sunDisk", skyOpts.sunDisk);
     mat.setFloat("sunIntensity", skyOpts.sunIntensity);

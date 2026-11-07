@@ -1,4 +1,5 @@
 import { PREVIEW_ISLANDS, getIsland } from "@buhta/shared/island";
+import { formatGameTime } from "@buhta/shared/gametime";
 import { START_ISLAND_INFO, islandFacts } from "./startIslands";
 import { PreviewScene } from "../scene/previewScene";
 import {
@@ -18,8 +19,11 @@ import {
   ICON_EYE,
   ICON_GOOGLE,
   ICON_LOCK,
+  ICON_GEAR,
+  ICON_HAMMER,
   ICON_MAIL,
   ICON_USER,
+  ICON_USER_CIRCLE,
   ICON_VK,
   ICON_WARN,
   ICON_YANDEX,
@@ -32,7 +36,7 @@ import {
   passwordStrength,
 } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
-import { applyTuning, loadTuning } from "./tuningPanel";
+import { LOGIN_LOOK, applyLook } from "./sceneDefaults";
 import "./app.css";
 
 const SIZE = 40;
@@ -42,6 +46,9 @@ const CODE_TTL_SECONDS = 60;
 const THEME_KEY = "buhta.authTheme";
 
 const ui = document.getElementById("ui") as HTMLDivElement;
+// Профиль и настройки рисуются в отдельный слой: если писать их в #ui, они
+// затирают HUD и нижнюю панель, и после закрытия экрана игра остаётся без кнопок.
+const overlay = document.getElementById("overlay") as HTMLDivElement;
 const canvas = document.getElementById("app") as HTMLCanvasElement;
 const fade = document.getElementById("fade") as HTMLDivElement;
 const scrim = document.getElementById("scrim") as HTMLDivElement;
@@ -117,20 +124,27 @@ function crossfade(action: () => void): void {
 let islandScene: PreviewScene | null = null;
 
 function getIslandScene(): PreviewScene {
-  islandScene ??= new PreviewScene(canvas, SIZE, PLATEAU, SEGMENTS);
+  if (!islandScene) {
+    islandScene = new PreviewScene(canvas, SIZE, PLATEAU, SEGMENTS);
+    // Кадр ставим один раз здесь. Дальше только переключаем режимы.
+    applyLook(islandScene);
+  }
   return islandScene;
 }
 
 function showcaseScene(): PreviewScene {
   const scene = getIslandScene();
   (window as unknown as { __scene: PreviewScene }).__scene = scene;
+  // Ничего не пересобираем: кадр уже стоит с момента создания сцены.
+  // Раньше здесь заново применялись волны и спектр, а они пересобирают
+  // материал воды — отсюда было мерцание при переходе между формами.
   scene.setShowcase(true);
-  // Кадр берём из панели настройки: то, что подобрано на глаз, становится исходным.
-  applyTuning(scene, loadTuning());
+  // На входе время фиксированное: часы стоят на закате из кадра.
+  scene.setHours(LOGIN_LOOK.hours);
+  scene.setClockRunning(false);
   canvas.hidden = false;
-  const windowTheme = readTheme() === "window";
-  canvas.classList.toggle("is-blurred", windowTheme);
-  scrim.hidden = !windowTheme;
+  canvas.classList.remove("is-blurred");
+  scrim.hidden = false;
   return scene;
 }
 
@@ -785,6 +799,8 @@ function showIsland(islandId: string): void {
   scene.resetCamera();
   // В игре остров надо осматривать, поэтому вращение включаем обратно.
   scene.enableCameraControl();
+  // Время на острове идёт своим ходом.
+  scene.setClockRunning(true);
   canvas.hidden = false;
   canvas.classList.remove("is-blurred");
   scrim.hidden = true;
@@ -796,17 +812,37 @@ function showIsland(islandId: string): void {
         <span class="hud__meta" id="buildCount"></span>
       </div>
       <div class="hud__right">
-        <button type="button" id="buildMode" class="hud__btn">Строить</button>
-        <button type="button" id="logout" class="link">Выйти</button>
+        <span class="hud__clock" id="gameClock">--:--</span>
+        <button type="button" id="menuToggle" class="hud__icon" aria-label="Меню" aria-expanded="false">
+          ${ICON_GEAR}
+        </button>
       </div>
     </div>
+
+    <div class="menu" id="gameMenu" hidden>
+      <div class="menu__head">
+        <span class="menu__nick" id="menuNick"></span>
+        <span class="menu__island">${esc(island.name)}</span>
+      </div>
+      <button type="button" class="menu__item" data-act="profile">${ICON_USER_CIRCLE}<span>Мой профиль</span></button>
+      <button type="button" class="menu__item" data-act="settings">${ICON_GEAR}<span>Настройки</span></button>
+      <button type="button" class="menu__item menu__item--danger" data-act="logout">${ICON_BACK}<span>Выйти</span></button>
+    </div>
+
+    <div class="dock" id="dock">
+      <div class="dock__inner">
+        <button type="button" class="dock__btn is-active" id="buildMode" title="Строительство (B)">
+          ${ICON_HAMMER}<span>Строить</span>
+        </button>
+      </div>
+    </div>
+
     <div class="build-bar" id="buildBar" hidden>
       <span class="build-bar__hint">Клик — поставить · R — повернуть · Esc — отменить</span>
       <span class="build-bar__count" id="buildBarCount"></span>
       <p class="error build-bar__error" id="err"></p>
     </div>`;
 
-  bindLogout();
 
   const buildButton = document.getElementById("buildMode") as HTMLButtonElement;
   const buildBar = document.getElementById("buildBar") as HTMLDivElement;
@@ -836,10 +872,76 @@ function showIsland(islandId: string): void {
     const on = !scene.isBuildMode;
     scene.setBuildMode(on);
     buildButton.classList.toggle("is-active", on);
-    buildButton.textContent = on ? "Готово" : "Строить";
+    buildButton.querySelector("span")!.textContent = on ? "Готово" : "Строить";
     buildBar.hidden = !on;
     refreshCounts();
   };
+
+  // «B» — тот же переключатель, что и кнопка внизу.
+  window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key === "b" || e.key === "B" || e.key === "и" || e.key === "И") buildButton.click();
+  });
+
+  // --- меню
+  const menu = document.getElementById("gameMenu") as HTMLDivElement;
+  const menuToggle = document.getElementById("menuToggle") as HTMLButtonElement;
+
+  const setMenuOpen = (open: boolean) => {
+    menu.hidden = !open;
+    menuToggle.setAttribute("aria-expanded", String(open));
+    menuToggle.classList.toggle("is-active", open);
+  };
+  menuToggle.onclick = (e) => {
+    e.stopPropagation();
+    setMenuOpen(menu.hidden);
+  };
+  document.addEventListener("pointerdown", (e) => {
+    if (menu.hidden) return;
+    if (!menu.contains(e.target as Node) && !menuToggle.contains(e.target as Node)) setMenuOpen(false);
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !menu.hidden) setMenuOpen(false);
+  });
+
+  menu.querySelectorAll<HTMLButtonElement>(".menu__item").forEach((item) => {
+    item.onclick = async () => {
+      const act = item.dataset.act;
+      if (act === "logout") {
+        clearSession();
+        location.reload();
+        return;
+      }
+      if (act === "profile") {
+        setMenuOpen(false);
+        showProfile();
+        return;
+      }
+      if (act === "settings") {
+        setMenuOpen(false);
+        showSettings();
+      }
+    };
+  });
+
+  // --- часы
+  const clockEl = document.getElementById("gameClock") as HTMLElement;
+  const paintClock = (hours: number) => {
+    clockEl.textContent = formatGameTime(hours);
+  };
+  scene.onTimeChanged = paintClock;
+  paintClock(scene.hours);
+  // В игре часы идут. На экране входа стоят.
+  scene.setClockRunning(true);
+
+  void (async () => {
+    try {
+      const me = await authed<Me>("GET", "/auth/me");
+      (document.getElementById("menuNick") as HTMLElement).textContent = me.nickname ?? "";
+    } catch {
+      /* без ника меню тоже работает */
+    }
+  })();
 
   void (async () => {
     try {
@@ -850,6 +952,108 @@ function showIsland(islandId: string): void {
     }
     refreshCounts();
   })();
+}
+
+/** Мой профиль: что видно о себе. Пока только чтение. */
+function showProfile(): void {
+  const open = () => void render();
+  void open();
+}
+
+async function showSettings(): Promise<void> {
+  await renderSettings();
+}
+
+async function render(): Promise<void> {
+  const me = await authed<Me>("GET", "/auth/me").catch(() => null);
+  const island = me?.islandId ? getIsland(me.islandId) : null;
+  const scene = getIslandScene();
+
+  overlay.innerHTML = `
+    <section class="sheet">
+      <div class="sheet__panel">
+        <header class="sheet__head">
+          <h1 class="sheet__title">Мой профиль</h1>
+          <button type="button" class="sheet__close" id="sheetClose" aria-label="Закрыть">×</button>
+        </header>
+        <div class="sheet__row"><span>Ник</span><b>${esc(me?.nickname ?? "—")}</b></div>
+        <div class="sheet__row"><span>Почта</span><b>${esc(me?.email ?? "—")}</b></div>
+        <div class="sheet__row"><span>Остров</span><b>${esc(island?.name ?? "не выбран")}</b></div>
+        <div class="sheet__row"><span>Построек</span><b>${scene.buildingCount()}</b></div>
+        <div class="sheet__row"><span>Время на острове</span><b id="profileClock">${formatGameTime(scene.hours)}</b></div>
+        <p class="sheet__note">Скорость времени: 1 игровой час — 10 реальных минут.</p>
+      </div>
+    </section>`;
+
+  (document.getElementById("sheetClose") as HTMLButtonElement).onclick = closeSheet;
+  bindSheetEscape();
+}
+
+async function renderSettings(): Promise<void> {
+  const scene = getIslandScene();
+  const speed = scene.timeSpeedValue;
+
+  overlay.innerHTML = `
+    <section class="sheet">
+      <div class="sheet__panel">
+        <header class="sheet__head">
+          <h1 class="sheet__title">Настройки</h1>
+          <button type="button" class="sheet__close" id="sheetClose" aria-label="Закрыть">×</button>
+        </header>
+
+        <div class="sheet__group">
+          <span class="sheet__label">Скорость времени</span>
+          <div class="seg" data-seg="speed">
+            <button type="button" data-v="1">Обычная</button>
+            <button type="button" data-v="60">Ускоренная ×60</button>
+          </div>
+          <p class="sheet__note">Ускорение нужно, чтобы посмотреть сутки за четыре минуты. В игре оно будет выключено.</p>
+        </div>
+
+        <div class="sheet__group">
+          <span class="sheet__label">Время сейчас</span>
+          <div class="sheet__row"><span>Игровые часы</span><b id="settingsClock">${formatGameTime(scene.hours)}</b></div>
+        </div>
+      </div>
+    </section>`;
+
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-seg="speed"] button'));
+  const sync = () => {
+    for (const b of buttons) b.classList.toggle("is-on", Number(b.dataset.v) === scene.timeSpeedValue);
+  };
+  for (const b of buttons) {
+    b.onclick = () => {
+      scene.setTimeSpeed(Number(b.dataset.v));
+      sync();
+    };
+  }
+  sync();
+
+  const clock = document.getElementById("settingsClock") as HTMLElement;
+  const timer = setInterval(() => {
+    if (!clock.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    clock.textContent = formatGameTime(scene.hours);
+  }, 500);
+
+  void speed;
+  (document.getElementById("sheetClose") as HTMLButtonElement).onclick = closeSheet;
+  bindSheetEscape();
+}
+
+function bindSheetEscape(): void {
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    window.removeEventListener("keydown", onKey);
+    closeSheet();
+  };
+  window.addEventListener("keydown", onKey);
+}
+
+function closeSheet(): void {
+  overlay.innerHTML = "";
 }
 
 function bindLogout(): void {

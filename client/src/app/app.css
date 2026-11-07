@@ -109,7 +109,9 @@ body.theme-clean .auth {
   background: linear-gradient(180deg, rgba(12, 32, 49, 0.94), rgba(8, 22, 35, 0.96));
   border: 1px solid var(--line);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(10px);
+  /* Без backdrop-filter: размытие над канвой заставляет браузер заново снимать
+     слой сцены на каждой перерисовке формы, и фон мерцает. Фон карточки и так
+     почти непрозрачный, так что на вид это не влияет. */
 }
 
 body.theme-clean .auth__panel {
@@ -1272,5 +1274,306 @@ input[type="text"]:focus {
   .tune-toggle {
     right: 18px;
     top: 58px;
+  }
+}
+
+/* ------------------------------------------------------------ нижняя панель (док) */
+
+.hud__clock {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #cfe6f0;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.hud__icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: #cfe6f0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.hud__icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.hud__icon:hover,
+.hud__icon.is-active {
+  color: #06202c;
+  background: linear-gradient(180deg, #8fe3f1, #4fc0d6);
+  border-color: transparent;
+}
+
+/* --- меню */
+
+.menu {
+  position: fixed;
+  top: 66px;
+  right: 14px;
+  width: 232px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: linear-gradient(180deg, rgba(10, 28, 43, 0.97), rgba(7, 20, 33, 0.98));
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+  z-index: 25;
+}
+
+.menu__head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.menu__nick {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.menu__island {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 130ms ease;
+}
+
+.menu__item svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.menu__item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.menu__item--danger {
+  color: #f0a0a0;
+}
+
+.dock {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 22;
+}
+
+.dock__inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px;
+  background: linear-gradient(180deg, rgba(10, 28, 43, 0.9), rgba(7, 20, 33, 0.94));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
+
+.dock__btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 74px;
+  padding: 8px 12px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.dock__btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.dock__btn:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.dock__btn.is-active {
+  color: #06202c;
+  background: linear-gradient(180deg, #8fe3f1, #4fc0d6);
+}
+
+/* --- всплывающие экраны */
+
+#overlay {
+  position: relative;
+  z-index: 40;
+}
+
+.sheet {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 13, 22, 0.62);
+  backdrop-filter: blur(6px);
+  z-index: 40;
+}
+
+.sheet__panel {
+  width: 100%;
+  max-width: 420px;
+  padding: 20px 22px 22px;
+  background: linear-gradient(180deg, rgba(12, 32, 49, 0.97), rgba(8, 22, 35, 0.98));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.sheet__title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.sheet__close {
+  width: 30px;
+  height: 30px;
+  font-size: 19px;
+  line-height: 1;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.sheet__close:hover {
+  color: var(--text);
+}
+
+.sheet__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 13px;
+  border-bottom: 1px solid rgba(126, 202, 228, 0.1);
+}
+
+.sheet__row span {
+  color: var(--muted);
+}
+
+.sheet__row b {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  word-break: break-all;
+}
+
+.sheet__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.sheet__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: #7f9cb0;
+}
+
+.sheet__note {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #6d8a9c;
+}
+
+.seg {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.seg button {
+  flex: 1;
+  padding: 7px 6px;
+  font-size: 12px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.seg button.is-on {
+  color: #04202a;
+  font-weight: 700;
+  background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+}
+
+@media (max-width: 640px) {
+  .dock__btn {
+    min-width: 62px;
   }
 }

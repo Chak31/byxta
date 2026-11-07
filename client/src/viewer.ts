@@ -1,6 +1,7 @@
 import { PreviewScene } from "./scene/previewScene";
 import { DEFAULT_ISLAND_ID, PREVIEW_ISLANDS } from "@buhta/shared/island";
-import type { ColorPresetName, CoverMode, TimeMode } from "./core/waterSurface";
+import type { ColorPresetName, CoverMode } from "./core/waterSurface";
+import { formatGameTime } from "@buhta/shared/gametime";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
 import "./viewer.css";
 
@@ -64,12 +65,8 @@ panel.innerHTML = `
       <option value="off" selected>Нет</option>
       <option value="on">Да</option>
     </select></label>
-    <label class="check">Время <select id="selTime">
-      <option value="noon" selected>Полдень</option>
-      <option value="morning">Утро</option>
-      <option value="sunset">Закат</option>
-      <option value="night">Ночь</option>
-    </select></label>
+    <label class="check">Время <input type="range" id="rngHours" min="0" max="24" step="0.1" value="12">
+      <b id="outHours">12:00</b></label>
   </div>
 
   <div class="group">
@@ -107,8 +104,14 @@ const statsEl = document.getElementById("stats") as HTMLDivElement;
   scene.setSky({ cover: (e.target as HTMLSelectElement).value as CoverMode });
 (document.getElementById("selCloudShadow") as HTMLSelectElement).onchange = (e) =>
   scene.setSky({ cloudShadow: (e.target as HTMLSelectElement).value === "on" });
-(document.getElementById("selTime") as HTMLSelectElement).onchange = (e) =>
-  scene.setSky({ time: (e.target as HTMLSelectElement).value as TimeMode });
+// Время теперь непрерывное: смотрим, как меняется цикл, без пресетов.
+const rngHours = document.getElementById("rngHours") as HTMLInputElement;
+const outHours = document.getElementById("outHours") as HTMLElement;
+rngHours.oninput = () => {
+  const hours = Number(rngHours.value);
+  scene.setSky({ hours });
+  outHours.textContent = formatGameTime(hours);
+};
 
 setInterval(() => {
   const s = scene.stats;
