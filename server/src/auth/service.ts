@@ -5,7 +5,7 @@ import type { Redis } from "ioredis";
 import type { Db } from "../db";
 import type { Mailer } from "../mailer";
 import { countWithin, takeSlot } from "../ratelimit";
-import { emailCodes, passwordResets, refreshTokens, users } from "../schema";
+import { builders, emailCodes, passwordResets, refreshTokens, resources, users } from "../schema";
 import {
   ACCESS_TTL_SECONDS,
   REFRESH_TTL_SECONDS,
@@ -63,6 +63,24 @@ export interface CodeSent {
 }
 
 let dummyHash: Promise<string> | undefined;
+/** Стартовое состояние нового игрока: ресурсы и строители из плана (1.7). */
+export const STARTING_RESOURCES = {
+  wood: 800,
+  cloth: 300,
+  metal: 150,
+  provisions: 200,
+  gold: 500,
+  dubloons: 50,
+} as const;
+
+export const STARTING_BUILDERS = 3;
+
+/** Создать строки ресурсов и строителей. Повторный вызов ничего не ломает. */
+export async function createPlayerState(db: Db, userId: string): Promise<void> {
+  await db.insert(resources).values({ userId, ...STARTING_RESOURCES }).onConflictDoNothing();
+  await db.insert(builders).values({ userId, total: STARTING_BUILDERS }).onConflictDoNothing();
+}
+
 function getDummyHash(): Promise<string> {
   dummyHash ??= argon2.hash(randomUUID());
   return dummyHash;
@@ -147,7 +165,10 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
       if (existing) {
         await db.update(users).set({ passwordHash, nickname }).where(eq(users.id, existing.id));
       } else {
-        await db.insert(users).values({ email, passwordHash, nickname });
+        // Новому игроку сразу создаём строки ресурсов и строителей:
+        // иначе первая же постройка упадёт на отсутствующей строке.
+        const [created] = await db.insert(users).values({ email, passwordHash, nickname }).returning({ id: users.id });
+        if (created) await createPlayerState(db, created.id);
       }
       return issueCode(email, ip);
     },

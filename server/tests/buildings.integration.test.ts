@@ -2,10 +2,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
 import { Redis } from "ioredis";
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { buildApp } from "../src/app";
 import { createDb } from "../src/db";
 import { loadConfig } from "../src/config";
 import type { Mailer } from "../src/mailer";
+import { buildings, builders, resources } from "../src/schema";
+
+/*
+ * Здания через HTTP и настоящую базу.
+ *
+ * Правила из docs/buildings.md: уровни открытия, лимиты количества,
+ * требование воды, строители, списание ресурсов, запрет убирать
+ * ратушу и другие несущие здания.
+ */
 
 const config = loadConfig();
 const { pool, db } = createDb(config.databaseUrl);
@@ -17,7 +27,7 @@ const mailer: Mailer = {
     sent.set(to, code);
   },
   async sendPasswordReset(to, link) {
-    sent.set(`${to}:reset`, link);
+    sent.set(to, link);
   },
 };
 
@@ -48,232 +58,419 @@ async function call(method: string, url: string, token?: string, body?: unknown)
   });
 }
 
-/** Пользователь с выбранным островом. */
-async function islandUser(): Promise<{ token: string; islandId: string }> {
-  const email = `build-${randomUUID()}@example.test`;
+interface Player {
+  token: string;
+  userId: string;
+}
+
+/** Новый игрок с выбранным островом. */
+async function player(): Promise<Player> {
+  const email = `b-${randomUUID()}@example.test`;
   await call("POST", "/auth/register", undefined, {
     email,
     password: "build-password-123",
-    nickname: `build-${randomUUID().slice(0, 8)}`,
+    nickname: `b${randomUUID().slice(0, 8)}`,
   });
   const verify = await call("POST", "/auth/verify", undefined, { email, code: sent.get(email) });
   const token = (verify.json() as { accessToken: string }).accessToken;
-
-  const islands = await call("GET", "/auth/me", token);
-  expect((islands.json() as { islandId: string | null }).islandId).toBeNull();
-
-  const pick = await call("PUT", "/me/island", token, { islandId: "classic" });
-  expect(pick.statusCode).toBe(200);
-  return { token, islandId: "classic" };
+  await call("PUT", "/me/island", token, { islandId: "classic" });
+  const me = await call("GET", "/auth/me", token);
+  return { token, userId: (me.json() as { id: string }).id };
 }
 
-/** Ищет пару соседних клеток, подходящих под застройку. */
-async function findSpot(token: string): Promise<{ anchorI: number; anchorJ: number }> {
-  for (let i = 15; i < 25; i++) {
-    for (let j = 15; j < 25; j++) {
-      const res = await call("POST", "/me/buildings", token, { kind: "house", anchorI: i, anchorJ: j, rot: 0 });
-      if (res.statusCode === 201) {
-        await call("DELETE", `/me/buildings/${(res.json() as { id: string }).id}`, token);
-        return { anchorI: i, anchorJ: j };
-      }
-    }
+async function place(p: Player, kind: string, anchorI: number, anchorJ: number, rot = 0) {
+  return await call("POST", "/me/buildings", p.token, { kind, anchorI, anchorJ, rot });
+}
+
+/** Завершить все стройки: в тестах ждать 30 минут нельзя. */
+async function freeBuilders(p: Player): Promise<void> {
+  await db
+    .update(buildings)
+    .set({ status: "ready", startedAt: null, finishesAt: null })
+    .where(eq(buildings.userId, p.userId));
+}
+
+/** Сделать ратушу нужного уровня, минуя таймеры. */
+async function setTownhall(p: Player, level: number): Promise<void> {
+  const rows = await db.select().from(buildings).where(eq(buildings.userId, p.userId));
+  const hall = rows.find((r) => r.kind === "townhall");
+  if (hall) {
+    await db
+      .update(buildings)
+      .set({ level, status: "ready", startedAt: null, finishesAt: null })
+      .where(eq(buildings.id, hall.id));
+    return;
   }
-  throw new Error("нет свободной клетки");
+  // Ратуша занимает 3×3 клетки. Координаты 15,15 выбраны так, чтобы не
+  // перекрывать 18–25, куда ставят здания остальные проверки.
+  await db.insert(buildings).values({
+    id: randomUUID(),
+    userId: p.userId,
+    islandId: "classic",
+    kind: "townhall",
+    anchorI: 15,
+    anchorJ: 15,
+    rot: 0,
+    level,
+    status: "ready",
+  });
 }
 
-describe("buildings", () => {
-  it("требует авторизации", async () => {
-    const res = await call("GET", "/me/buildings");
-    expect(res.statusCode).toBe(401);
+/**
+ * Выдать ресурсов с запасом. Строителей не трогаем: иначе проверка
+ * «больше трёх строек не начать» ничего не проверяет.
+ */
+async function fund(p: Player, amount = 1_000_000): Promise<void> {
+  await db
+    .update(resources)
+    .set({ wood: amount, cloth: amount, metal: amount, provisions: amount, gold: amount })
+    .where(eq(resources.userId, p.userId));
+}
+
+describe("список и каталог", () => {
+  it("список требует авторизации", async () => {
+    expect((await call("GET", "/me/buildings")).statusCode).toBe(401);
   });
 
-  it("без выбранного острова постройка отклоняется", async () => {
-    const email = `noisland-${randomUUID()}@example.test`;
-    await call("POST", "/auth/register", undefined, {
-    email,
-    password: "build-password-123",
-    nickname: `build-${randomUUID().slice(0, 8)}`,
+  it("каталог требует авторизации", async () => {
+    expect((await call("GET", "/me/buildings/catalog")).statusCode).toBe(401);
   });
+
+  it("каталог отдаёт все виды зданий с ценами и лимитами", async () => {
+    const p = await player();
+    const res = await call("GET", "/me/buildings/catalog", p.token);
+    expect(res.statusCode).toBe(200);
+    const items = (res.json() as { items: Array<Record<string, unknown>> }).items;
+    expect(items.length).toBe(12);
+    const hall = items.find((i) => i.kind === "townhall")!;
+    expect(hall.unlocked).toBe(true);
+    expect(hall.limit).toBe(1);
+    expect(hall.maxLevel).toBe(30);
+  });
+
+  it("на первом уровне ратуши открыты только ратуша и склад", async () => {
+    const p = await player();
+    const body = (await call("GET", "/me/buildings/catalog", p.token)).json() as {
+      items: Array<{ kind: string; unlocked: boolean }>;
+    };
+    // Декор не строится на острове, а покупается в магазине — исключаем.
+    const open = body.items
+      .filter((i) => i.unlocked && i.kind !== "decor")
+      .map((i) => i.kind);
+    expect(open.sort()).toEqual(["townhall", "warehouse"]);
+  });
+
+  it("список отдаёт строителей", async () => {
+    const p = await player();
+    const body = (await call("GET", "/me/buildings", p.token)).json() as {
+      buildings: unknown[];
+      builders: { used: number; total: number; nextFreeAt: string | null };
+    };
+    expect(body.buildings).toEqual([]);
+    expect(body.builders).toEqual({ used: 0, total: 3, nextFreeAt: null });
+  });
+});
+
+describe("постановка", () => {
+  it("без выбранного острова отклоняется", async () => {
+    const email = `n-${randomUUID()}@example.test`;
+    await call("POST", "/auth/register", undefined, {
+      email,
+      password: "no-island-123",
+      nickname: `n${randomUUID().slice(0, 8)}`,
+    });
     const verify = await call("POST", "/auth/verify", undefined, { email, code: sent.get(email) });
     const token = (verify.json() as { accessToken: string }).accessToken;
 
-    const res = await call("POST", "/me/buildings", token, { kind: "house", anchorI: 20, anchorJ: 20, rot: 0 });
+    const res = await call("POST", "/me/buildings", token, { kind: "warehouse", anchorI: 20, anchorJ: 20, rot: 0 });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: "island_not_chosen" });
   });
 
-  it("ставит, читает, двигает и удаляет постройку", async () => {
-    const { token } = await islandUser();
-    const spot = await findSpot(token);
+  it("склад ставится и начинает строиться", async () => {
+    const p = await player();
+    await fund(p);
 
-    const created = await call("POST", "/me/buildings", token, { kind: "house", ...spot, rot: 0 });
-    expect(created.statusCode).toBe(201);
-    const building = created.json() as { id: string; kind: string; anchorI: number };
-    expect(building.kind).toBe("house");
-
-    const list = await call("GET", "/me/buildings", token);
-    expect((list.json() as { buildings: unknown[] }).buildings).toHaveLength(1);
-
-    const other = await findSpot(token);
-    const moved = await call("PATCH", `/me/buildings/${building.id}`, token, { ...other, rot: 1 });
-    expect(moved.statusCode).toBe(200);
-
-    const removed = await call("DELETE", `/me/buildings/${building.id}`, token);
-    expect(removed.statusCode).toBe(204);
-
-    const empty = await call("GET", "/me/buildings", token);
-    expect((empty.json() as { buildings: unknown[] }).buildings).toHaveLength(0);
+    const res = await place(p, "warehouse", 20, 20);
+    expect(res.statusCode).toBe(201);
+    const body = res.json() as { status: string; level: number; finishesAt: string | null };
+    expect(body.status).toBe("building");
+    // Уровень 0: здание станет первым, когда стройка закончится.
+    expect(body.level).toBe(0);
+    expect(body.finishesAt).toBeTruthy();
   });
 
-  it("не даёт поставить две постройки на одну клетку", async () => {
-    const { token } = await islandUser();
-    const spot = await findSpot(token);
+  it("закрытое по уровню здание отклоняется", async () => {
+    const p = await player();
+    await fund(p);
+    const res = await place(p, "tower", 20, 20);
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "not_unlocked" });
+  });
 
-    const first = await call("POST", "/me/buildings", token, { kind: "house", ...spot, rot: 0 });
-    expect(first.statusCode).toBe(201);
+  it("после повышения ратуши здание открывается", async () => {
+    const p = await player();
+    await fund(p);
+    await setTownhall(p, 5);
+    expect((await place(p, "tower", 21, 21)).statusCode).toBe(201);
+  });
 
-    const second = await call("POST", "/me/buildings", token, { kind: "dock", ...spot, rot: 0 });
+  it("второй склад отклоняется по лимиту", async () => {
+    const p = await player();
+    await fund(p);
+    expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
+    await freeBuilders(p);
+
+    const second = await place(p, "warehouse", 25, 25);
+    expect(second.statusCode).toBe(409);
+    expect(second.json()).toEqual({ error: "limit_reached" });
+  });
+
+  it("нет ресурсов — отказ", async () => {
+    const p = await player();
+    await setTownhall(p, 5);
+    await db.update(resources).set({ wood: 0, cloth: 0, metal: 0 }).where(eq(resources.userId, p.userId));
+
+    const res = await place(p, "warehouse", 20, 20);
+    expect(res.statusCode).toBe(402);
+    expect(res.json()).toEqual({ error: "not_enough_resources" });
+  });
+
+  it("ресурсы списываются при постановке", async () => {
+    const p = await player();
+    await fund(p, 5000);
+    const before = (await db.select().from(resources).where(eq(resources.userId, p.userId)).limit(1))[0]!;
+
+    await place(p, "warehouse", 20, 20);
+    const after = (await db.select().from(resources).where(eq(resources.userId, p.userId)).limit(1))[0]!;
+    // Склад 1 уровня: дерево 100, ткань 30.
+    expect(after.wood).toBe(before.wood - 100);
+    expect(after.cloth).toBe(before.cloth - 30);
+  });
+
+  it("на занятую клетку не ставится", async () => {
+    const p = await player();
+    await fund(p);
+    expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
+    await freeBuilders(p);
+    await setTownhall(p, 5);
+
+    const second = await place(p, "tower", 20, 20);
     expect(second.statusCode).toBe(409);
     expect(second.json()).toEqual({ error: "cell_occupied" });
   });
 
-  it("отклоняет клетку за пределами острова и выдумку вместо типа", async () => {
-    const { token } = await islandUser();
-    const outside = await call("POST", "/me/buildings", token, { kind: "house", anchorI: 39, anchorJ: 39, rot: 0 });
-    expect([400, 409]).toContain(outside.statusCode);
-
-    const badKind = await call("POST", "/me/buildings", token, { kind: "castle", anchorI: 20, anchorJ: 20, rot: 0 });
-    expect(badKind.statusCode).toBe(400);
+  it("клетка за пределами острова отклоняется", async () => {
+    const p = await player();
+    await fund(p);
+    expect((await place(p, "warehouse", 40, 20)).statusCode).toBe(400);
+    expect((await place(p, "warehouse", -1, 20)).statusCode).toBe(400);
   });
 
-  it("разные виды занимают разное число клеток", async () => {
-    const { token } = await islandUser();
-    const spot = await findSpot(token);
+  it("неизвестный вид отклоняется", async () => {
+    const p = await player();
+    await fund(p);
+    const res = await call("POST", "/me/buildings", p.token, { kind: "castle", anchorI: 20, anchorJ: 20, rot: 0 });
+    expect(res.statusCode).toBe(400);
+  });
+});
 
-    // Склад занимает квадрат 2x2, башня — одну клетку.
-    const warehouse = await call("POST", "/me/buildings", token, { kind: "warehouse", ...spot, rot: 0 });
-    expect(warehouse.statusCode).toBe(201);
-    const w = warehouse.json() as { id: string; kind: string };
+describe("строители", () => {
+  it("больше трёх строек одновременно не начать", async () => {
+    const p = await player();
+    await fund(p);
+    // На 5 уровне ратуши башен разрешено ровно две, поэтому третье действие —
+    // склад. Иначе проверка упиралась бы в лимит башен, а не в строителей.
+    await setTownhall(p, 5);
 
-    // Соседняя по диагонали клетка входит в квадрат склада — должна быть занята.
-    const diag = await call("POST", "/me/buildings", token, {
-      kind: "tower",
-      anchorI: spot.anchorI + 1,
-      anchorJ: spot.anchorJ + 1,
-      rot: 0,
-    });
-    expect(diag.statusCode).toBe(409);
+    expect((await place(p, "warehouse", 25, 25)).statusCode).toBe(201);
+    expect((await place(p, "tower", 18, 18)).statusCode).toBe(201);
+    // Маяк открыт с 2 уровня, лимит два — берём его, чтобы не упереться
+    // в лимит башен раньше, чем в строителей.
+    expect((await place(p, "lighthouse", 20, 20)).statusCode).toBe(201);
 
-    // А клетка через одну по прямой — свободна.
-    const far = await call("POST", "/me/buildings", token, {
-      kind: "tower",
-      anchorI: spot.anchorI + 3,
-      anchorJ: spot.anchorJ,
-      rot: 0,
-    });
-    expect(far.statusCode).toBe(201);
-
-    await call("DELETE", `/me/buildings/${w.id}`, token);
+    // Все трое заняты: четвёртое действие отклоняется строителями.
+    const fourth = await place(p, "lighthouse", 22, 22);
+    expect(fourth.statusCode).toBe(409);
+    expect(fourth.json()).toEqual({ error: "no_builders" });
   });
 
-  it("причал занимает три клетки, башня одна", async () => {
-    const { token } = await islandUser();
-    const spot = await findSpot(token);
+  it("после завершения стройки строитель освобождается", async () => {
+    const p = await player();
+    await fund(p);
+    await setTownhall(p, 5);
 
-    const dock = await call("POST", "/me/buildings", token, { kind: "dock", ...spot, rot: 0 });
-    expect(dock.statusCode).toBe(201);
-    const d = dock.json() as { id: string };
+    // Три действия: склад и две башни (на 5 уровне их разрешено две).
+    await place(p, "warehouse", 25, 25);
+    await place(p, "tower", 18, 18);
+    await place(p, "tower", 20, 20);
+    expect((await place(p, "warehouse", 27, 27)).statusCode).toBe(409);
 
-    // Вторая и третья клетки причала заняты, четвёртая свободна.
-    const second = await call("POST", "/me/buildings", token, {
-      kind: "tower",
-      anchorI: spot.anchorI + 1,
-      anchorJ: spot.anchorJ,
-      rot: 0,
-    });
-    expect(second.statusCode).toBe(409);
-
-    const fourth = await call("POST", "/me/buildings", token, {
-      kind: "tower",
-      anchorI: spot.anchorI + 3,
-      anchorJ: spot.anchorJ,
-      rot: 0,
-    });
-    expect(fourth.statusCode).toBe(201);
-
-    await call("DELETE", `/me/buildings/${d.id}`, token);
+    // Стройки завершились — строители свободны, но лимит башен остался.
+    await freeBuilders(p);
+    // Склад уже стоит, второй нельзя; ставим маяк — он открыт с 2 уровня.
+    expect((await place(p, "lighthouse", 24, 24)).statusCode).toBe(201);
   });
 
-  it("башня занимает одну клетку: рядом помещается другая постройка", async () => {
-    const { token } = await islandUser();
-    const spot = await findSpot(token);
+  it("истёкшая стройка закрывается сама при чтении", async () => {
+    const p = await player();
+    await fund(p);
+    await place(p, "warehouse", 20, 20);
 
-    const tower = await call("POST", "/me/buildings", token, { kind: "tower", ...spot, rot: 0 });
-    expect(tower.statusCode).toBe(201);
-    const t = tower.json() as { id: string };
+    // Окончание в прошлом — так проверяем settleFinished.
+    await db
+      .update(buildings)
+      .set({ finishesAt: new Date(Date.now() - 1000) })
+      .where(eq(buildings.userId, p.userId));
 
-    // Соседняя клетка свободна — прежде дом занимал две, и она была бы занята.
-    const next = await call("POST", "/me/buildings", token, {
-      kind: "tower",
-      anchorI: spot.anchorI + 1,
-      anchorJ: spot.anchorJ,
-      rot: 0,
-    });
-    expect(next.statusCode).toBe(201);
+    const body = (await call("GET", "/me/buildings", p.token)).json() as {
+      buildings: Array<{ status: string }>;
+      builders: { used: number };
+    };
+    expect(body.buildings[0]!.status).toBe("ready");
+    expect(body.builders.used).toBe(0);
+  });
+});
 
-    await call("DELETE", `/me/buildings/${t.id}`, token);
+describe("требование воды", () => {
+  it("верфь не ставится в центр острова", async () => {
+    const p = await player();
+    await fund(p);
+    await setTownhall(p, 5);
+
+    const res = await place(p, "shipyard", 20, 20);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "needs_water" });
   });
 
-  it("вид постройки сохраняется и возвращается", async () => {
-    const { token } = await islandUser();
-    const spot = await findSpot(token);
+  it("верфь ставится у воды", async () => {
+    const p = await player();
+    await fund(p);
+    await setTownhall(p, 5);
 
-    for (const kind of ["house", "dock", "tower", "warehouse"]) {
-      const res = await call("POST", "/me/buildings", token, { kind, ...spot, rot: 0 });
-      if (res.statusCode !== 201) continue;
-      const created = res.json() as { id: string; kind: string };
-      expect(created.kind).toBe(kind);
-
-      const list = await call("GET", "/me/buildings", token);
-      const found = (list.json() as { buildings: { id: string; kind: string }[] }).buildings.find((b) => b.id === created.id);
-      expect(found?.kind).toBe(kind);
-
-      await call("DELETE", `/me/buildings/${created.id}`, token);
+    let placed = false;
+    for (let d = 0; d < 20 && !placed; d++) {
+      for (const [i, j] of [
+        [d, 20],
+        [39 - d, 20],
+        [20, d],
+        [20, 39 - d],
+      ]) {
+        const res = await place(p, "shipyard", i!, j!, 0);
+        if (res.statusCode === 201) {
+          placed = true;
+          break;
+        }
+      }
     }
+    expect(placed).toBe(true);
   });
 
-  it("при переносе форма постройки не меняется", async () => {
-    const { token } = await islandUser();
-    const spot = await findSpot(token);
+  it("складу вода не нужна", async () => {
+    const p = await player();
+    await fund(p);
+    expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
+  });
+});
 
-    const warehouse = await call("POST", "/me/buildings", token, { kind: "warehouse", ...spot, rot: 0 });
-    expect(warehouse.statusCode).toBe(201);
-    const w = warehouse.json() as { id: string };
+describe("перенос и удаление", () => {
+  it("постройку можно перенести", async () => {
+    const p = await player();
+    await fund(p);
+    const created = (await place(p, "warehouse", 20, 20)).json() as { id: string };
+    await freeBuilders(p);
 
-    const other = await findSpot(token);
-    const moved = await call("PATCH", `/me/buildings/${w.id}`, token, { ...other, rot: 0 });
-    expect(moved.statusCode).toBe(200);
-
-    // После переноса склад по-прежнему занимает квадрат: диагональ занята.
-    const diag = await call("POST", "/me/buildings", token, {
-      kind: "tower",
-      anchorI: other.anchorI + 1,
-      anchorJ: other.anchorJ + 1,
+    const moved = await call("PATCH", `/me/buildings/${created.id}`, p.token, {
+      anchorI: 25,
+      anchorJ: 25,
       rot: 0,
     });
-    expect(diag.statusCode).toBe(409);
-
-    await call("DELETE", `/me/buildings/${w.id}`, token);
+    expect(moved.statusCode).toBe(200);
+    expect((moved.json() as { anchorI: number }).anchorI).toBe(25);
   });
 
-  it("не даёт трогать чужую постройку", async () => {
-    const owner = await islandUser();
-    const spot = await findSpot(owner.token);
-    const created = await call("POST", "/me/buildings", owner.token, { kind: "house", ...spot, rot: 0 });
-    const id = (created.json() as { id: string }).id;
+  it("ратушу нельзя убрать, только перенести", async () => {
+    const p = await player();
+    await setTownhall(p, 5);
+    const rows = await db.select().from(buildings).where(eq(buildings.userId, p.userId));
+    const hall = rows.find((r) => r.kind === "townhall")!;
 
-    const stranger = await islandUser();
-    const res = await call("DELETE", `/me/buildings/${id}`, stranger.token);
-    expect(res.statusCode).toBe(404);
+    const removed = await call("DELETE", `/me/buildings/${hall.id}`, p.token);
+    expect(removed.statusCode).toBe(409);
+    expect(removed.json()).toEqual({ error: "not_removable" });
+
+    const moved = await call("PATCH", `/me/buildings/${hall.id}`, p.token, {
+      anchorI: 22,
+      anchorJ: 22,
+      rot: 0,
+    });
+    expect(moved.statusCode).toBe(200);
+  });
+
+  it("склад нельзя убрать", async () => {
+    const p = await player();
+    await fund(p);
+    const created = (await place(p, "warehouse", 20, 20)).json() as { id: string };
+    const res = await call("DELETE", `/me/buildings/${created.id}`, p.token);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "not_removable" });
+  });
+
+  it("маяк можно убрать", async () => {
+    const p = await player();
+    await fund(p);
+    await setTownhall(p, 5);
+    const created = (await place(p, "lighthouse", 20, 20)).json() as { id: string };
+    await freeBuilders(p);
+
+    const res = await call("DELETE", `/me/buildings/${created.id}`, p.token);
+    // Тело печатаем при отказе: без логгера причина иначе не видна.
+    if (res.statusCode !== 204) console.log("DELETE lighthouse:", res.statusCode, res.body);
+    expect(res.statusCode).toBe(204);
+    const left = await db.select().from(buildings).where(eq(buildings.userId, p.userId));
+    expect(left.map((r) => r.kind)).not.toContain("lighthouse");
+  });
+
+  it("чужую постройку не тронуть", async () => {
+    const owner = await player();
+    const stranger = await player();
+    await fund(owner);
+    const created = (await place(owner, "warehouse", 20, 20)).json() as { id: string };
+    await freeBuilders(owner);
+
+    const moved = await call("PATCH", `/me/buildings/${created.id}`, stranger.token, {
+      anchorI: 5,
+      anchorJ: 5,
+      rot: 0,
+    });
+    expect([404, 409]).toContain(moved.statusCode);
+
+    const removed = await call("DELETE", `/me/buildings/${created.id}`, stranger.token);
+    expect(removed.statusCode).toBe(404);
+
+    const rows = await db.select().from(buildings).where(eq(buildings.userId, owner.userId));
+    expect(rows.some((r) => r.id === created.id)).toBe(true);
+  });
+
+  it("список показывает только свои", async () => {
+    const a = await player();
+    const b = await player();
+    await fund(a);
+    await place(a, "warehouse", 20, 20);
+
+    const body = (await call("GET", "/me/buildings", b.token)).json() as { buildings: unknown[] };
+    expect(body.buildings).toEqual([]);
+  });
+});
+
+describe("новый игрок", () => {
+  it("получает стартовые ресурсы и трёх строителей", async () => {
+    const p = await player();
+    const [res] = await db.select().from(resources).where(eq(resources.userId, p.userId)).limit(1);
+    const [bld] = await db.select().from(builders).where(eq(builders.userId, p.userId)).limit(1);
+
+    expect(res).toBeTruthy();
+    expect(res!.wood).toBeGreaterThan(0);
+    expect(bld!.total).toBe(3);
   });
 });

@@ -22,7 +22,14 @@ export function registerBuildRoutes(app: FastifyInstance, deps: { build: BuildSe
 
   app.get("/me/buildings", async (req) => {
     const userId = await currentUserId(req.headers.authorization);
-    return { buildings: await build.list(userId) };
+    // list уже отдаёт { buildings, builders } — оборачивать второй раз нельзя.
+    return await build.list(userId);
+  });
+
+  /** Каталог: что открыто, сколько стоит, сколько уже построено. */
+  app.get("/me/buildings/catalog", async (req) => {
+    const userId = await currentUserId(req.headers.authorization);
+    return { items: await build.catalog(userId) };
   });
 
   app.post<{

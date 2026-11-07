@@ -1,6 +1,6 @@
 import { isCellBuildable, type IslandSpec } from "./island";
 import { cellKey, type Cell } from "./build";
-import { BUILDING_SHAPES, type BuildingShape } from "./buildingKinds";
+import type { BuildingShape } from "./buildingKinds";
 
 export type Rotation = 0 | 1 | 2 | 3;
 
@@ -23,11 +23,7 @@ const STEP: Array<[number, number]> = [
  * Раньше форма была одна на все виды (две клетки), поэтому причал и башня
  * занимали столько же места, сколько дом.
  */
-export function footprintCells(
-  anchor: Cell,
-  rot: Rotation,
-  shape: BuildingShape = BUILDING_SHAPES.house,
-): Cell[] {
+export function footprintCells(anchor: Cell, rot: Rotation, shape: BuildingShape): Cell[] {
   const [di, dj] = STEP[rot];
   // Перпендикуляр к направлению: поворот на 90° против часовой.
   const [pi, pj] = [-dj, di];
@@ -57,7 +53,7 @@ export class Layout {
     rot: Rotation,
     size: number,
     spec: IslandSpec,
-    shape: BuildingShape = BUILDING_SHAPES.house,
+    shape: BuildingShape,
     ignoreId?: string,
   ): boolean {
     return footprintCells(anchor, rot, shape).every((c) => {
@@ -73,7 +69,7 @@ export class Layout {
     rot: Rotation,
     size: number,
     spec: IslandSpec,
-    shape: BuildingShape = BUILDING_SHAPES.house,
+    shape: BuildingShape,
   ): string | null {
     if (!this.canPlace(anchor, rot, size, spec, shape)) return null;
     const id = newId();
@@ -93,7 +89,7 @@ export class Layout {
   }
 
   /** Восстанавливает уже существующую постройку с её настоящим id (загрузка с сервера). */
-  adopt(id: string, anchor: Cell, rot: Rotation, shape: BuildingShape = BUILDING_SHAPES.house): void {
+  adopt(id: string, anchor: Cell, rot: Rotation, shape: BuildingShape): void {
     this.items.set(id, { id, anchor, rot, shape });
     this.occupy(id, anchor, rot, shape);
   }

@@ -1,11 +1,21 @@
 import { check } from "./check";
 import { getIsland } from "../src/island";
 import { footprintCells, Layout, type Rotation } from "../src/placement";
-import { BUILDING_SHAPES, BUILDING_KINDS, shapeCells, shapeOf } from "../src/buildingKinds";
+import {
+  BUILDING_DEFS,
+  BUILDING_KINDS,
+  buildSeconds,
+  costFor,
+  isUnlocked,
+  maxCountFor,
+  shapeCells,
+  shapeOf,
+  storageLimit,
+} from "../src/buildingKinds";
 
 /*
- * Размеры построек. До этого размер был один на все виды — две клетки
- * вдоль поворота, поэтому башня занимала столько же места, сколько дом.
+ * Конфиг зданий: формы, лимиты, уровни, время, стоимость.
+ * Числа сверяются с docs/buildings.md — если разойдутся, тест упадёт.
  */
 
 const SIZE = 40;
@@ -16,88 +26,174 @@ const key = (cells: { i: number; j: number }[]) =>
     .sort()
     .join(" ");
 
-const house = BUILDING_SHAPES.house;
-const dock = BUILDING_SHAPES.dock;
-const tower = BUILDING_SHAPES.tower;
-const warehouse = BUILDING_SHAPES.warehouse;
+const townhall = BUILDING_DEFS.townhall.shape;
+const warehouse = BUILDING_DEFS.warehouse.shape;
+const shipyard = BUILDING_DEFS.shipyard.shape;
+const tower = BUILDING_DEFS.tower.shape;
+const fort = BUILDING_DEFS.fort.shape;
 
-check("дом занимает 2 клетки", shapeCells(house) === 2);
-check("причал занимает 3 клетки", shapeCells(dock) === 3);
-check("башня занимает 1 клетку", shapeCells(tower) === 1);
-check("склад занимает 4 клетки", shapeCells(warehouse) === 4);
-check("у каждого вида есть форма", BUILDING_KINDS.every((k) => BUILDING_SHAPES[k] !== undefined));
-check("неизвестный вид считается домом", shapeOf("castle").along === house.along);
+// --- формы ---
 
-// --- форма по повороту ---
+check("ратуша 3×3", shapeCells(townhall) === 9);
+check("склад 2×2", shapeCells(warehouse) === 4);
+check("верфь 3×2", shapeCells(shipyard) === 6);
+check("башня 1×1", shapeCells(tower) === 1);
+check("форт 3×3", shapeCells(fort) === 9);
+check("маяк 1×1", shapeCells(BUILDING_DEFS.lighthouse.shape) === 1);
+check("порт 2×2", shapeCells(BUILDING_DEFS.port.shape) === 4);
+
+check("у каждого вида есть описание", BUILDING_KINDS.every((k) => BUILDING_DEFS[k] !== undefined));
+
+// Старые виды остались в данных: они должны получать форму, а не падать.
+check("старый дом получает форму", shapeOf("house").along === 2);
+check("старый причал получает форму", shapeOf("dock").along === 3);
+check("неизвестный вид не падает", shapeOf("castle").along > 0);
+
+// --- требование воды ---
+
+check("верфь требует воду", BUILDING_DEFS.shipyard.needsWater);
+check("порт требует воду", BUILDING_DEFS.port.needsWater);
+check("ратуша не требует воду", !BUILDING_DEFS.townhall.needsWater);
+check("башня не требует воду", !BUILDING_DEFS.tower.needsWater);
+
+// --- убирать можно только маяк и декор ---
+
+const removable = BUILDING_KINDS.filter((k) => BUILDING_DEFS[k].removable);
+check("убирать можно ровно два вида", removable.length === 2);
+check("убирать можно маяк", removable.includes("lighthouse"));
+check("убирать можно декор", removable.includes("decor"));
+check("ратушу убирать нельзя", !BUILDING_DEFS.townhall.removable);
+
+// --- лимиты количества ---
+
+check("ратуша одна", maxCountFor("townhall", 30) === 1);
+check("склад один", maxCountFor("warehouse", 30) === 1);
+check("маяков два", maxCountFor("lighthouse", 30) === 2);
+check("портов три", maxCountFor("port", 30) === 3);
+check("верфь одна", maxCountFor("shipyard", 30) === 1);
+check("декор не ограничен", maxCountFor("decor", 30) === Number.POSITIVE_INFINITY);
+
+// Башни: ступени 5→2, 8→3, 10→5, 12→7, 14→8
+check("башен на 4 уровне ратуши нет", maxCountFor("tower", 4) === 0);
+check("башен на 5 уровне две", maxCountFor("tower", 5) === 2);
+check("башен на 8 уровне три", maxCountFor("tower", 8) === 3);
+check("башен на 10 уровне пять", maxCountFor("tower", 10) === 5);
+check("башен на 12 уровне семь", maxCountFor("tower", 12) === 7);
+check("башен на 14 уровне восемь", maxCountFor("tower", 14) === 8);
+check("башен на 30 уровне восемь", maxCountFor("tower", 30) === 8);
+
+check("батарей на 6 уровне одна", maxCountFor("battery", 6) === 1);
+check("батарей на 30 уровне четыре", maxCountFor("battery", 30) === 4);
+check("мортир на 7 уровне одна", maxCountFor("mortar", 7) === 1);
+check("мортир на 30 уровне три", maxCountFor("mortar", 30) === 3);
+check("форт только с 15", maxCountFor("fort", 14) === 0 && maxCountFor("fort", 15) === 1);
+
+// --- открытия по уровню ратуши ---
+
+check("ратуша открыта с начала", isUnlocked("townhall", 1));
+check("склад открыт с начала", isUnlocked("warehouse", 1));
+check("маяк закрыт на 1 уровне", !isUnlocked("lighthouse", 1));
+check("маяк открыт на 2", isUnlocked("lighthouse", 2));
+check("верфь на 3", isUnlocked("shipyard", 3) && !isUnlocked("shipyard", 2));
+check("таверна на 4", isUnlocked("tavern", 4) && !isUnlocked("tavern", 3));
+check("порт на 5", isUnlocked("port", 5) && !isUnlocked("port", 4));
+check("башня на 5", isUnlocked("tower", 5));
+check("батарея на 6", isUnlocked("battery", 6) && !isUnlocked("battery", 5));
+check("мортира на 7", isUnlocked("mortar", 7));
+check("адмиралтейство на 8", isUnlocked("admiralty", 8) && !isUnlocked("admiralty", 7));
+check("форт на 15", isUnlocked("fort", 15) && !isUnlocked("fort", 14));
+
+// --- время: опорные точки из документа ---
+
+const MIN = 60;
+const HOUR = 3600;
+const DAY = 86400;
+
+check("10 уровень — 30 минут", Math.abs(buildSeconds("tavern", 10) - 30 * MIN) <= 1);
+check("15 уровень — 3,5 часа", Math.abs(buildSeconds("tavern", 15) - 3.5 * HOUR) <= 1);
+check("20 уровень — 28 часов", Math.abs(buildSeconds("tavern", 20) - 28 * HOUR) <= 1);
+check("25 уровень — 7 суток", Math.abs(buildSeconds("tavern", 25) - 7 * DAY) <= 1);
+check("30 уровень — 14 суток", Math.abs(buildSeconds("tavern", 30) - 14 * DAY) <= 1);
+check("первый уровень — 10 секунд", buildSeconds("tavern", 1) === 10);
+
+// Время только растёт.
+check(
+  "время растёт с уровнем",
+  Array.from({ length: 29 }, (_, i) => buildSeconds("tavern", i + 2) > buildSeconds("tavern", i + 1)).every(Boolean),
+);
+
+// Ратуша в 2,5 раза дольше обычного здания.
+check(
+  "ратуша дольше обычного здания",
+  Math.abs(buildSeconds("townhall", 20) / buildSeconds("tavern", 20) - 2.5) < 0.01,
+);
+
+// Оборона по своей кривой: башня 15 около 22 часов.
+check("башня 15 — около 22 часов", Math.abs(buildSeconds("tower", 15) / HOUR - 22.2) < 0.5);
+check("форт 15 — около 4,6 суток", Math.abs(buildSeconds("fort", 15) / DAY - 4.6) < 0.2);
+check("башня растёт быстрее обычной кривой", buildSeconds("tower", 15) / buildSeconds("tower", 1) > 1000);
+
+// --- склад ---
+
+check("склад 1 уровня — 500", storageLimit(1) === 500);
+check("склад 10 уровня — около 2000", Math.abs(storageLimit(10) - 2000) < 100);
+check("склад растёт", storageLimit(20) > storageLimit(10));
+check("склад 30 уровня — около 47 000", Math.abs(storageLimit(30) - 47460) < 1000);
+
+// --- стоимость ---
+
+check("склад 1 уровня стоит дерево и ткань", costFor("warehouse", 1).wood === 100);
+check("стоимость растёт", (costFor("warehouse", 10).wood ?? 0) > (costFor("warehouse", 1).wood ?? 0));
+check("округление до 10", (costFor("warehouse", 10).wood ?? 0) % 10 === 0);
+check("бонус острова дороже", (costFor("warehouse", 5, 1.1).wood ?? 0) > (costFor("warehouse", 5).wood ?? 0));
+check("у декора цены нет", Object.keys(costFor("decor", 1)).length === 0);
+
+// --- формы при повороте ---
+
 {
   const anchor = { i: 20, j: 20 };
-  check("башня: одна клетка при любом повороте",
+  check("башня — одна клетка при любом повороте",
     [0, 1, 2, 3].every((r) => footprintCells(anchor, r as Rotation, tower).length === 1));
 
-  check("дом вдоль +i", key(footprintCells(anchor, 0, house)) === key([{ i: 20, j: 20 }, { i: 21, j: 20 }]));
-  check("дом вдоль +j", key(footprintCells(anchor, 1, house)) === key([{ i: 20, j: 20 }, { i: 20, j: 21 }]));
+  check("ратуша 3×3 — девять клеток",
+    footprintCells(anchor, 0, townhall).length === 9);
 
-  // Причал: три клетки в линию.
-  check("причал вдоль +i — три клетки",
-    key(footprintCells(anchor, 0, dock)) === key([{ i: 20, j: 20 }, { i: 21, j: 20 }, { i: 22, j: 20 }]));
-  check("причал вдоль +j — три клетки",
-    key(footprintCells(anchor, 1, dock)) === key([{ i: 20, j: 20 }, { i: 20, j: 21 }, { i: 20, j: 22 }]));
-
-  // Склад: квадрат 2x2, поворот его не меняет по площади, но меняет состав клеток.
-  check("склад — четыре клетки", footprintCells(anchor, 0, warehouse).length === 4);
-  check("склад занимает квадрат 2x2",
-    key(footprintCells(anchor, 0, warehouse)) === key([
-      { i: 20, j: 20 }, { i: 21, j: 20 }, { i: 20, j: 21 }, { i: 21, j: 21 },
-    ]));
-  // Якорь всегда угол склада, поэтому при повороте квадрат 2x2 смещается,
-  // но остаётся квадратом: те же четыре клетки, другая сторона от якоря.
-  const square1 = footprintCells(anchor, 1, warehouse);
-  check("склад при повороте остаётся квадратом 2x2", square1.length === 4);
-  check("склад при повороте встаёт по другую сторону от якоря",
-    key(square1) === key([
-      { i: 20, j: 20 }, { i: 19, j: 20 }, { i: 20, j: 21 }, { i: 19, j: 21 },
-    ]));
+  check("верфь вдоль +i — шесть клеток",
+    key(footprintCells(anchor, 0, shipyard)) ===
+      key([
+        { i: 20, j: 20 }, { i: 21, j: 20 }, { i: 22, j: 20 },
+        { i: 20, j: 21 }, { i: 21, j: 21 }, { i: 22, j: 21 },
+      ]));
 }
 
-// --- раскладка: форма влияет на проверку ---
+// --- раскладка с новыми формами ---
+
 {
   const layout = new Layout();
-  const towerId = layout.place({ i: 20, j: 20 }, 0, SIZE, spec, tower);
-  check("башня ставится", towerId !== null);
-  // Раньше дом занимал две клетки, и соседняя была бы занята. Теперь башня — одна.
-  check("рядом с башней можно поставить дом",
-    layout.place({ i: 21, j: 20 }, 0, SIZE, spec, house) !== null);
+  const hallId = layout.place({ i: 18, j: 18 }, 0, SIZE, spec, townhall);
+  check("ратуша ставится", hallId !== null);
+  check("место под ратушей занято",
+    layout.place({ i: 20, j: 20 }, 0, SIZE, spec, tower) === null);
+  check("рядом с ратушей можно ставить",
+    layout.place({ i: 21, j: 18 }, 0, SIZE, spec, warehouse) !== null);
 
   const layout2 = new Layout();
-  check("причал ставится", layout2.place({ i: 20, j: 20 }, 0, SIZE, spec, dock) !== null);
-  check("третья клетка причала занята",
-    layout2.place({ i: 22, j: 20 }, 0, SIZE, spec, tower) === null);
-  check("четвёртая клетка причала свободна",
-    layout2.place({ i: 23, j: 20 }, 0, SIZE, spec, tower) !== null);
-
-  const layout3 = new Layout();
-  check("склад ставится", layout3.place({ i: 20, j: 20 }, 0, SIZE, spec, warehouse) !== null);
-  check("склад занимает диагональную клетку",
-    layout3.place({ i: 21, j: 21 }, 0, SIZE, spec, tower) === null);
-
-  // У воды: длинный причал может не влезть там, где башня влезает.
-  const layout4 = new Layout();
-  const id = layout4.place({ i: 20, j: 20 }, 0, SIZE, spec, dock);
-  check("причал переносится целиком", layout4.move(id!, { i: 22, j: 22 }, 0, SIZE, spec));
-  check("после переноса причал занимает три клетки",
-    key(footprintCells(layout4.get(id!)!.anchor, layout4.get(id!)!.rot, layout4.get(id!)!.shape)).length > 0 &&
-    footprintCells(layout4.get(id!)!.anchor, layout4.get(id!)!.rot, layout4.get(id!)!.shape).length === 3);
-  check("форма сохраняется при переносе", layout4.get(id!)!.shape.along === dock.along);
-  check("первая клетка освободилась",
-    layout4.place({ i: 20, j: 20 }, 0, SIZE, spec, tower) !== null);
+  const t = layout2.place({ i: 20, j: 20 }, 0, SIZE, spec, tower);
+  check("башня ставится", t !== null);
+  check("рядом с башней можно ставить",
+    layout2.place({ i: 21, j: 20 }, 0, SIZE, spec, tower) !== null);
 }
 
-// --- удаление освобождает все клетки формы ---
+// --- сколько клеток займёт полная застройка ---
+
 {
-  const layout = new Layout();
-  const id = layout.place({ i: 20, j: 20 }, 0, SIZE, spec, warehouse);
-  layout.remove(id!);
-  check("после удаления склада свободны все четыре клетки",
-    layout.place({ i: 20, j: 20 }, 0, SIZE, spec, tower) !== null &&
-    layout.place({ i: 21, j: 21 }, 0, SIZE, spec, tower) !== null);
+  let total = 0;
+  for (const k of BUILDING_KINDS) {
+    if (k === "decor") continue;
+    const limit = maxCountFor(k, 30);
+    if (Number.isFinite(limit)) total += shapeCells(BUILDING_DEFS[k].shape) * limit;
+  }
+  // 9+4+2+6+4+12+8+16+12+4+9 = 86 по документу
+  check("полная застройка — 86 клеток", total === 86, `получилось ${total}`);
+  check("остаётся место под декор", total < 461 / 2);
 }

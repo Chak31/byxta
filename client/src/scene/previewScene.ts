@@ -35,7 +35,7 @@ import { advanceClock, lunarDaysUntil, moonAt, sunAt } from "@buhta/shared/gamet
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
-import { BUILDING_HEIGHTS, shapeCells, shapeOf, type BuildingKind } from "@buhta/shared/buildingKinds";
+import { heightOf, shapeCells, shapeOf, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
 
@@ -50,7 +50,7 @@ const meshDims = (kind: string) => {
   return {
     width: shape.along - GAP,
     depth: shape.across - GAP,
-    height: BUILDING_HEIGHTS[kind as BuildingKind] ?? BUILDING_HEIGHTS.house,
+    height: heightOf(kind),
   };
 };
 
@@ -79,7 +79,7 @@ export class PreviewScene {
   /** Вид каждой постройки: нужен, чтобы нарисовать её правильного размера. */
   private readonly buildingKinds = new Map<string, BuildingKind>();
   /** Вид, который ставится следующим. Меняется из панели строительства. */
-  private nextKind: BuildingKind = "house";
+  private nextKind: BuildingKind = "townhall";
   private readonly pipeline: DefaultRenderingPipeline;
   private frameDraws = 0;
   private drawMark = 0;
@@ -520,7 +520,7 @@ export class PreviewScene {
 
   /** Вид постройки по её id. */
   buildingKindOf(id: string): BuildingKind {
-    return this.buildingKinds.get(id) ?? "house";
+    return this.buildingKinds.get(id) ?? "townhall";
   }
 
   clearBuildings() {
@@ -546,7 +546,7 @@ export class PreviewScene {
     const id = pick.pickedMesh.name.slice(BUILDING_PREFIX.length);
     const p = this.layout.get(id);
     if (!p) return;
-    this.session = { id, anchor: p.anchor, rot: p.rot, kind: this.buildingKinds.get(id) ?? "house" };
+    this.session = { id, anchor: p.anchor, rot: p.rot, kind: this.buildingKinds.get(id) ?? "townhall" };
     this.buildingMeshes.get(id)?.setEnabled(false);
     this.updateGhost();
   }
@@ -582,7 +582,7 @@ export class PreviewScene {
   private syncBuilding(id: string) {
     const p = this.layout.get(id);
     if (!p) return;
-    const kind = this.buildingKinds.get(id) ?? "house";
+    const kind = this.buildingKinds.get(id) ?? "townhall";
     const dims = meshDims(kind);
     let mesh = this.buildingMeshes.get(id);
     if (mesh) {
@@ -605,7 +605,7 @@ export class PreviewScene {
     mesh.setEnabled(true);
   }
 
-  private placeMesh(mesh: Mesh, anchor: Cell, rot: Rotation, kind = "house") {
+  private placeMesh(mesh: Mesh, anchor: Cell, rot: Rotation, kind = "townhall") {
     const half = this.size / 2;
     const cells = footprintCells(anchor, rot, shapeOf(kind));
     let x = 0;
@@ -638,7 +638,7 @@ export class PreviewScene {
     bad.emissiveColor = Color3.FromHexString("#E0604F").scale(0.4);
     bad.alpha = 0.5;
     this.ghostMats = { ok, bad };
-    this.ghost = MeshBuilder.CreateBox("ghost", meshDims("house"), this.scene);
+    this.ghost = MeshBuilder.CreateBox("ghost", meshDims("townhall"), this.scene);
     this.ghost.material = ok;
     this.ghost.isPickable = false;
     this.ghost.setEnabled(false);
@@ -708,7 +708,7 @@ export class PreviewScene {
   loadBuildings(list: Array<{ id: string; kind: string; anchorI: number; anchorJ: number; rot: number }>) {
     this.clearBuildings();
     for (const b of list) {
-      const kind = (b.kind as BuildingKind) ?? "house";
+      const kind = (b.kind as BuildingKind) ?? "townhall";
       this.buildingKinds.set(b.id, kind);
       this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation, shapeOf(kind));
       this.syncBuilding(b.id);

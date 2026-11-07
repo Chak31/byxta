@@ -1,4 +1,4 @@
-import { pgSchema, uuid, text, timestamp, integer, doublePrecision, index } from "drizzle-orm/pg-core";
+import { pgSchema, uuid, text, timestamp, integer, doublePrecision, index, primaryKey } from "drizzle-orm/pg-core";
 
 export const app = pgSchema("app");
 
@@ -52,9 +52,71 @@ export const buildings = app.table(
     anchorI: integer("anchor_i").notNull(),
     anchorJ: integer("anchor_j").notNull(),
     rot: integer("rot").notNull(),
+    /** Уровень здания. 1 — только что построено. */
+    level: integer("level").notNull().default(1),
+    /** "building" — идёт стройка или улучшение, "ready" — готово. */
+    status: text("status").notNull().default("ready"),
+    /** Когда началось действие. null, если ничего не идёт. */
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    /** Когда закончится. Время храним точкой, а не счётчиком: перезапуск
+     *  сервера и закрытый браузер не должны его останавливать. */
+    finishesAt: timestamp("finishes_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("buildings_user_idx").on(t.userId)],
+);
+
+/** Ресурсы игрока. Одна строка на игрока: список фиксирован. */
+export const resources = app.table("resources", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  wood: integer("wood").notNull().default(0),
+  cloth: integer("cloth").notNull().default(0),
+  metal: integer("metal").notNull().default(0),
+  provisions: integer("provisions").notNull().default(0),
+  gold: integer("gold").notNull().default(0),
+  /** Дублоны — премиальная валюта, не ресурс склада. */
+  dubloons: integer("dubloons").notNull().default(0),
+});
+
+/** Сколько строителей у игрока. По умолчанию 3, докупаются до 5. */
+export const builders = app.table("builders", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  total: integer("total").notNull().default(3),
+});
+
+/**
+ * Купленный декор. Отдельно от buildings, потому что купленное может
+ * лежать в панели и нигде на острове не стоять.
+ * purchased только растёт: продажи нет.
+ */
+export const decorInventory = app.table(
+  "decor_inventory",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    purchased: integer("purchased").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind] })],
+);
+
+/** Открытые ступени исследований: по строке на купленную. */
+export const research = app.table(
+  "research",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    branch: text("branch").notNull(),
+    step: integer("step").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.branch, t.step] })],
 );
 
 export const refreshTokens = app.table(

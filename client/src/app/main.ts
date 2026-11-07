@@ -37,8 +37,9 @@ import {
 } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
 import {
+  BUILDING_DEFS,
   BUILDING_KINDS,
-  BUILDING_SHAPES,
+  defOf,
   shapeCells,
   type BuildingKind,
 } from "@buhta/shared/buildingKinds";
@@ -868,19 +869,13 @@ function showIsland(islandId: string): void {
   };
 
   // --- выбор вида постройки
-  const KIND_NAMES: Record<string, string> = {
-    house: "дом",
-    dock: "причал",
-    tower: "башня",
-    warehouse: "склад",
-  };
-  /** Сколько клеток занимает вид — показываем прямо на кнопке. */
-  const KIND_CELLS: Record<string, number> = {
-    house: shapeCells(BUILDING_SHAPES.house),
-    dock: shapeCells(BUILDING_SHAPES.dock),
-    tower: shapeCells(BUILDING_SHAPES.tower),
-    warehouse: shapeCells(BUILDING_SHAPES.warehouse),
-  };
+  // Названия и размеры берутся из общего конфига: один источник правды.
+  const KIND_NAMES: Record<string, string> = Object.fromEntries(
+    BUILDING_KINDS.map((k) => [k, BUILDING_DEFS[k].name]),
+  );
+  const KIND_CELLS: Record<string, number> = Object.fromEntries(
+    BUILDING_KINDS.map((k) => [k, shapeCells(BUILDING_DEFS[k].shape)]),
+  );
 
   buildKinds.innerHTML = BUILDING_KINDS.map(
     (k) =>
@@ -906,7 +901,8 @@ function showIsland(islandId: string): void {
     const id = scene.selectedBuilding();
     if (!id) return false;
     const kind = scene.buildingKindOf(id);
-    if (!window.confirm(`Убрать «${KIND_NAMES[kind] ?? "постройку"}»? Это нельзя отменить.`)) return false;
+    const name = defOf(kind)?.name ?? "постройку";
+    if (!window.confirm(`Убрать «${name}»? Это нельзя отменить.`)) return false;
     void persistRemove(id);
     return true;
   };

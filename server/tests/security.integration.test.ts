@@ -145,23 +145,18 @@ describe("чужие данные", () => {
     const owner = await session();
     const stranger = await session();
 
+    // Склад — самое простое здание: открыт сразу, вода не нужна.
     const created = await call("POST", "/me/buildings", owner.token, {
-      kind: "house",
-      anchorI: 18,
-      anchorJ: 18,
+      kind: "warehouse",
+      anchorI: 20,
+      anchorJ: 20,
       rot: 0,
     });
-    // Если клетка занята у самого владельца — берём следующую.
-    let id: string | null = created.statusCode === 201 ? (created.json() as { id: string }).id : null;
-    for (let i = 15; i < 25 && !id; i++) {
-      const res = await call("POST", "/me/buildings", owner.token, { kind: "house", anchorI: i, anchorJ: 20, rot: 0 });
-      if (res.statusCode === 201) id = (res.json() as { id: string }).id;
-    }
-    expect(id).toBeTruthy();
+    expect(created.statusCode).toBe(201);
+    const id = (created.json() as { id: string }).id;
 
     // Чужой игрок не видит эту постройку в своей раскладке, поэтому
-    // перемещение отклоняется как «нельзя» (409), а не «не найдено».
-    // Проверяем главное: запрос не проходит и данные владельца целы.
+    // перемещение отклоняется как «нельзя», а не «не найдено».
     const move = await call("PATCH", `/me/buildings/${id}`, stranger.token, { anchorI: 5, anchorJ: 5, rot: 0 });
     expect([404, 409]).toContain(move.statusCode);
 
@@ -170,21 +165,15 @@ describe("чужие данные", () => {
 
     // Постройка у владельца не сдвинулась и не исчезла.
     const after = await call("GET", "/me/buildings", owner.token);
-    const kept = (after.json() as { buildings: { id: string; anchorI: number; anchorJ: number }[] }).buildings.find(
-      (b) => b.id === id,
-    );
+    const kept = (after.json() as { buildings: { id: string; anchorI: number }[] }).buildings.find((b) => b.id === id);
     expect(kept).toBeTruthy();
     expect(kept!.anchorI).not.toBe(5);
-
-    // Владелец по-прежнему видит постройку.
-    const list = await call("GET", "/me/buildings", owner.token);
-    expect((list.json() as { buildings: unknown[] }).buildings.length).toBeGreaterThan(0);
   });
 
   it("список построек показывает только свои", async () => {
     const a = await session();
     const b = await session();
-    await call("POST", "/me/buildings", a.token, { kind: "dock", anchorI: 10, anchorJ: 10, rot: 0 });
+    await call("POST", "/me/buildings", a.token, { kind: "warehouse", anchorI: 10, anchorJ: 10, rot: 0 });
 
     const listB = await call("GET", "/me/buildings", b.token);
     expect((listB.json() as { buildings: unknown[] }).buildings).toEqual([]);
