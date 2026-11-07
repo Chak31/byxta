@@ -86,6 +86,9 @@ export class PreviewScene {
   /** Множитель для проверки цикла: 60 — сутки за 4 минуты. */
   private timeSpeed = 1;
   private lastSkyApplied: { nightMix: number; elevation: number } | null = null;
+  /** До этого момента серверные часы не применяем: игрок только что перемотал. */
+  /** Сколько локальных изменений ещё не подтверждены сервером. Пока > 0, ответы сервера не применяем. */
+  private pendingLocal = 0;
   private gridVisible = false;
   private buildVisible = false;
   private showcase = false;
@@ -744,6 +747,9 @@ export class PreviewScene {
    * по скорости из ответа, поэтому часы плавные, а не скачут раз в несколько секунд.
    */
   applyServerTime(t: { hours: number; days: number; speed: number }): void {
+    // Сразу после перемотки серверный ответ ещё старый (запрос в пути), и время
+    // откатывалось назад. Даём локальным изменениям дойти до сервера.
+    if (this.pendingLocal > 0) return;
     this.lastSkyApplied = null;
     this.gameHours = ((t.hours % 24) + 24) % 24;
     this.gameDays = Math.max(0, Math.floor(t.days));
@@ -764,6 +770,16 @@ export class PreviewScene {
   requestHours(hours: number): void {
     this.setHours(hours);
     this.onHoursChanged?.(this.gameHours);
+  }
+
+  /** Вызывается из main.ts: локальное изменение отправлено, ждём ответа сервера. */
+  beginLocalChange(): void {
+    this.pendingLocal++;
+  }
+
+  /** Ответ сервера на изменение получен: можно снова принимать его время. */
+  endLocalChange(): void {
+    this.pendingLocal = Math.max(0, this.pendingLocal - 1);
   }
 
   /** Колбэки для отправки изменений на сервер. */

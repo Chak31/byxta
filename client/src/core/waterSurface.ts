@@ -13,7 +13,7 @@ import { moonAt, sunAt } from "@buhta/shared/gametime";
 
 const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
-export const POLAR_RADIUS = 900;
+export const POLAR_RADIUS = 2500;
 const POLAR_SEGMENTS = 512;
 const SKY_RADIUS = 500;
 
@@ -287,7 +287,10 @@ vec3 moonDiskColor(vec3 d, float ang) {
 
   // Потемнение к краю диска — луна выглядит шаром, а не кругом.
   float limb = 0.72 + 0.28 * sqrt(max(0.0, 1.0 - r * r));
-  vec3 full = surface * limb;
+  // Яркость диска падает вместе с освещённостью: серп не сияет как полная луна.
+  // Яркость диска считается от освещённости: полумесяц заметно тусклее полнолуния.
+  float brightness = 0.08 + 0.92 * moonIllumination;
+  vec3 full = surface * limb * brightness;
 
   // В новолуние видна тёмная сторона — едва-едва, как пепельный свет.
   vec3 dark = vec3(0.05, 0.06, 0.09);
@@ -357,12 +360,12 @@ vec3 skyAt(vec3 d) {
     if (moonFalloff > 0.0) {
       vec3 diskColor = moonDiskColor(dir, moonAng);
       // Свечение вокруг луны: у полной шире и ярче.
-      float corona = pow(max(dot(dir, moonTo), 0.0), 30.0) * (0.12 + 1.1 * moonIllumination);
+      float corona = pow(max(dot(dir, moonTo), 0.0), 30.0) * (0.02 + 0.9 * moonIllumination * moonIllumination);
       // Ночью луна светит в полную силу, днём почти не видна.
       float through = (1.0 - dens * 0.75) * mix(0.12, 1.0, nightMix);
       // Диск держим близко к белому: на фоне тёмного неба он должен читаться
       // сразу, а не выглядеть серым пятном.
-      vec3 diskLit = diskColor * moonIntensity * 2.2;
+      vec3 diskLit = diskColor * moonIntensity * 2.2 * (0.25 + 0.75 * moonIllumination);
       sky += (diskLit + vec3(0.6, 0.68, 0.95) * corona) * through * moonFalloff * moonAbove;
     }
   }

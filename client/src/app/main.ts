@@ -956,11 +956,18 @@ function showIsland(islandId: string): void {
   window.addEventListener("beforeunload", () => window.clearInterval(worldTimer));
 
   // Изменения уходят на сервер. Без входа менять нельзя, поэтому ошибки молчим.
+  // Пока изменение не подтверждено сервером, его время не перезаписываем.
   scene.onClockSpeedChanged = (speed) => {
-    void authed("PUT", "/world/speed", { speed }).catch(() => {});
+    scene.beginLocalChange();
+    void authed("PUT", "/world/speed", { speed })
+      .catch(() => {})
+      .finally(() => scene.endLocalChange());
   };
   scene.onHoursChanged = (hours) => {
-    void authed("PUT", "/world/hours", { hours }).catch(() => {});
+    scene.beginLocalChange();
+    void authed("PUT", "/world/hours", { hours })
+      .catch(() => {})
+      .finally(() => scene.endLocalChange());
   };
 
   // В игре часы идут. На экране входа стоят.

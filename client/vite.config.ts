@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
-const api = "http://localhost:3000";
+const api = process.env.BUHTA_API ?? "http://localhost:3000";
 
 export default defineConfig({
   build: {
