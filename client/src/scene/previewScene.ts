@@ -35,11 +35,24 @@ import { advanceClock, lunarDaysUntil, moonAt, sunAt } from "@buhta/shared/gamet
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
+import { BUILDING_HEIGHTS, shapeCells, shapeOf, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
 
 const BUILDING_PREFIX = "building_";
-const BUILDING_DIMS = { width: 1.8, height: 1.2, depth: 0.8 };
+/**
+ * Размеры меша по виду постройки: длина и ширина в клетках, высота в тех же
+ * единицах. Клетка — 1 единица, поэтому размер меша равен форме минус зазор.
+ */
+const GAP = 0.2;
+const meshDims = (kind: string) => {
+  const shape = shapeOf(kind);
+  return {
+    width: shape.along - GAP,
+    depth: shape.across - GAP,
+    height: BUILDING_HEIGHTS[kind as BuildingKind] ?? BUILDING_HEIGHTS.house,
+  };
+};
 
 export class PreviewScene {
   readonly engine: Engine;
@@ -62,7 +75,11 @@ export class PreviewScene {
   private buildingMat: StandardMaterial | null = null;
   private ghost: Mesh | null = null;
   private ghostMats: { ok: StandardMaterial; bad: StandardMaterial } | null = null;
-  private session: { id: string | null; anchor: Cell | null; rot: Rotation } | null = null;
+  private session: { id: string | null; anchor: Cell | null; rot: Rotation; kind: BuildingKind } | null = null;
+  /** Вид каждой постройки: нужен, чтобы нарисовать её правильного размера. */
+  private readonly buildingKinds = new Map<string, BuildingKind>();
+  /** Вид, который ставится следующим. Меняется из панели строительства. */
+  private nextKind: BuildingKind = "house";
   private readonly pipeline: DefaultRenderingPipeline;
   private frameDraws = 0;
   private drawMark = 0;
@@ -96,7 +113,13 @@ export class PreviewScene {
   private driftObserver: Observer<Scene> | null = null;
   private canvasEl!: HTMLCanvasElement;
   /** Вызывается после постановки здания — чтобы сохранить его на сервере. */
-  onBuildingPlaced: ((placed: { id: string; anchorI: number; anchorJ: number; rot: Rotation }) => void) | null = null;
+  onBuildingPlaced:
+    | ((placed: { id: string; anchorI: number; anchorJ: number; rot: Rotation; kind: BuildingKind }) => void)
+    | null = null;
+  /** Перенос и удаление сообщаются наружу, чтобы сохранить это на сервере. */
+  onBuildingMoved:
+    | ((moved: { id: string; anchorI: number; anchorJ: number; rot: Rotation }) => void)
+    | null = null;
 
   constructor(canvas: HTMLCanvasElement, size: number, plateau: number, segments: number) {
     this.size = size;
@@ -462,12 +485,42 @@ export class PreviewScene {
 
   startNewBuilding() {
     this.cancelSession();
-    this.session = { id: null, anchor: null, rot: 0 };
+    this.session = { id: null, anchor: null, rot: 0, kind: this.nextKind };
     this.updateGhost();
+  }
+
+  /** Выбрать вид следующей постройки. */
+  setBuildingKind(kind: BuildingKind) {
+    this.nextKind = kind;
+    if (this.session && this.session.id === null) {
+      this.session.kind = kind;
+      this.updateGhost();
+    }
+  }
+
+  get buildingKind(): BuildingKind {
+    return this.nextKind;
   }
 
   buildingCount(): number {
     return this.layout.list().length;
+  }
+
+  /** Сколько клеток занято постройками — для счётчика свободного места. */
+  buildFootprint(): number {
+    return this.layout
+      .list()
+      .reduce((sum, p) => sum + shapeCells(p.shape), 0);
+  }
+
+  /** Постройка, взятая сейчас для переноса. */
+  selectedBuilding(): string | null {
+    return this.session?.id ?? null;
+  }
+
+  /** Вид постройки по её id. */
+  buildingKindOf(id: string): BuildingKind {
+    return this.buildingKinds.get(id) ?? "house";
   }
 
   clearBuildings() {
@@ -477,6 +530,7 @@ export class PreviewScene {
       mesh.dispose();
     }
     this.buildingMeshes.clear();
+    this.buildingKinds.clear();
     this.layout.clear();
   }
 
@@ -492,7 +546,7 @@ export class PreviewScene {
     const id = pick.pickedMesh.name.slice(BUILDING_PREFIX.length);
     const p = this.layout.get(id);
     if (!p) return;
-    this.session = { id, anchor: p.anchor, rot: p.rot };
+    this.session = { id, anchor: p.anchor, rot: p.rot, kind: this.buildingKinds.get(id) ?? "house" };
     this.buildingMeshes.get(id)?.setEnabled(false);
     this.updateGhost();
   }
@@ -528,27 +582,40 @@ export class PreviewScene {
   private syncBuilding(id: string) {
     const p = this.layout.get(id);
     if (!p) return;
+    const kind = this.buildingKinds.get(id) ?? "house";
+    const dims = meshDims(kind);
     let mesh = this.buildingMeshes.get(id);
+    if (mesh) {
+      // Меш мог быть создан под другой вид: пересобираем, если размер изменился.
+      const m = mesh.getBoundingInfo().boundingBox.extendSize;
+      const same = Math.abs(m.x * 2 - dims.width) < 1e-6 && Math.abs(m.z * 2 - dims.depth) < 1e-6;
+      if (!same) {
+        this.shadows.removeShadowCaster(mesh);
+        mesh.dispose();
+        mesh = undefined;
+      }
+    }
     if (!mesh) {
-      mesh = MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, BUILDING_DIMS, this.scene);
+      mesh = MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, dims, this.scene);
       mesh.material = this.buildingMaterial();
       this.shadows.addShadowCaster(mesh);
       this.buildingMeshes.set(id, mesh);
     }
-    this.placeMesh(mesh, p.anchor, p.rot);
+    this.placeMesh(mesh, p.anchor, p.rot, kind);
     mesh.setEnabled(true);
   }
 
-  private placeMesh(mesh: Mesh, anchor: Cell, rot: Rotation) {
+  private placeMesh(mesh: Mesh, anchor: Cell, rot: Rotation, kind = "house") {
     const half = this.size / 2;
-    const cells = footprintCells(anchor, rot);
+    const cells = footprintCells(anchor, rot, shapeOf(kind));
     let x = 0;
     let z = 0;
     for (const c of cells) {
       x += c.i + 0.5 - half;
       z += c.j + 0.5 - half;
     }
-    mesh.position.set(x / cells.length, this.plateau + BUILDING_DIMS.height / 2, z / cells.length);
+    const dims = meshDims(kind);
+    mesh.position.set(x / cells.length, this.plateau + dims.height / 2, z / cells.length);
     mesh.rotation.y = rot % 2 === 1 ? Math.PI / 2 : 0;
   }
 
@@ -571,7 +638,7 @@ export class PreviewScene {
     bad.emissiveColor = Color3.FromHexString("#E0604F").scale(0.4);
     bad.alpha = 0.5;
     this.ghostMats = { ok, bad };
-    this.ghost = MeshBuilder.CreateBox("ghost", BUILDING_DIMS, this.scene);
+    this.ghost = MeshBuilder.CreateBox("ghost", meshDims("house"), this.scene);
     this.ghost.material = ok;
     this.ghost.isPickable = false;
     this.ghost.setEnabled(false);
@@ -591,9 +658,26 @@ export class PreviewScene {
       this.ghost.setEnabled(false);
       return;
     }
-    const valid = this.layout.canPlace(cell, this.session.rot, this.size, this.island, this.session.id ?? undefined);
+    const kind = this.session.kind;
+    const valid = this.layout.canPlace(
+      cell,
+      this.session.rot,
+      this.size,
+      this.island,
+      shapeOf(kind),
+      this.session.id ?? undefined,
+    );
     this.ghost.material = valid ? this.ghostMats.ok : this.ghostMats.bad;
-    this.placeMesh(this.ghost, cell, this.session.rot);
+    // Форма призрака должна совпадать с формой будущей постройки.
+    const dims = meshDims(kind);
+    const g = this.ghost.getBoundingInfo().boundingBox.extendSize;
+    if (Math.abs(g.x * 2 - dims.width) > 1e-6 || Math.abs(g.z * 2 - dims.depth) > 1e-6) {
+      this.ghost.dispose();
+      this.ghost = MeshBuilder.CreateBox("ghost", dims, this.scene);
+      this.ghost.material = valid ? this.ghostMats.ok : this.ghostMats.bad;
+      this.ghost.isPickable = false;
+    }
+    this.placeMesh(this.ghost, cell, this.session.rot, kind);
     this.ghost.setEnabled(true);
   }
 
@@ -624,22 +708,26 @@ export class PreviewScene {
   loadBuildings(list: Array<{ id: string; kind: string; anchorI: number; anchorJ: number; rot: number }>) {
     this.clearBuildings();
     for (const b of list) {
-      this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation);
+      const kind = (b.kind as BuildingKind) ?? "house";
+      this.buildingKinds.set(b.id, kind);
+      this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation, shapeOf(kind));
       this.syncBuilding(b.id);
     }
   }
 
   /** Ставит новое здание и возвращает его id и параметры для сохранения на сервере. */
-  placeBuilding(): { id: string; anchorI: number; anchorJ: number; rot: Rotation } | null {
+  placeBuilding(): { id: string; anchorI: number; anchorJ: number; rot: Rotation; kind: BuildingKind } | null {
     const s = this.session;
     if (!s || !s.anchor || s.id !== null) return null;
     const anchor = s.anchor;
     const rot = s.rot;
-    const id = this.layout.place(anchor, rot, this.size, this.island);
+    const kind = s.kind;
+    const id = this.layout.place(anchor, rot, this.size, this.island, shapeOf(kind));
     if (!id) return null;
+    this.buildingKinds.set(id, kind);
     this.syncBuilding(id);
-    this.session = { id: null, anchor: null, rot: 0 };
-    return { id, anchorI: anchor.i, anchorJ: anchor.j, rot };
+    this.session = { id: null, anchor: null, rot: 0, kind: this.nextKind };
+    return { id, anchorI: anchor.i, anchorJ: anchor.j, rot, kind };
   }
 
   /** Двигает существующее здание. */
@@ -652,11 +740,14 @@ export class PreviewScene {
     this.syncBuilding(id);
     this.session = null;
     this.ghost?.setEnabled(false);
+    const moved = { id, anchorI: anchor.i, anchorJ: anchor.j, rot };
+    this.onBuildingMoved?.(moved);
     return { anchorI: anchor.i, anchorJ: anchor.j, rot };
   }
 
   removeBuilding(id: string) {
     this.layout.remove(id);
+    this.buildingKinds.delete(id);
     const mesh = this.buildingMeshes.get(id);
     if (mesh) {
       this.shadows.removeShadowCaster(mesh);

@@ -2,12 +2,12 @@ import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getIsland } from "@buhta/shared/island";
 import { Layout, type Rotation } from "@buhta/shared/placement";
+import { BUILDING_KINDS, shapeOf, type BuildingKind } from "@buhta/shared/buildingKinds";
 import type { Cell } from "@buhta/shared/build";
 import type { Db } from "./db";
 import { buildings, users } from "./schema";
 
-export const BUILDING_KINDS = ["house", "dock", "tower", "warehouse"] as const;
-export type BuildingKind = (typeof BUILDING_KINDS)[number];
+export { BUILDING_KINDS, type BuildingKind };
 
 export interface BuildingRecord {
   id: string;
@@ -34,7 +34,8 @@ export function createBuildService(db: Db) {
     const rows = await db.select().from(buildings).where(eq(buildings.userId, userId));
     const layout = new Layout();
     for (const row of rows) {
-      layout.adopt(row.id, { i: row.anchorI, j: row.anchorJ }, row.rot as Rotation);
+      // Форма берётся из вида постройки: склад занимает четыре клетки, башня одну.
+      layout.adopt(row.id, { i: row.anchorI, j: row.anchorJ }, row.rot as Rotation, shapeOf(row.kind));
     }
 
     return { rows, layout };
@@ -79,7 +80,10 @@ export function createBuildService(db: Db) {
       const { layout } = await loadLayout(userId);
       const anchor = { i: input.anchorI, j: input.anchorJ };
       const spec = getIsland(islandId);
-      if (!layout.canPlace(anchor, input.rot, ISLAND_SIZE, spec)) throw new BuildError(409, "cell_occupied");
+      const shape = shapeOf(input.kind);
+      if (!layout.canPlace(anchor, input.rot, ISLAND_SIZE, spec, shape)) {
+        throw new BuildError(409, "cell_occupied");
+      }
 
       const id = input.id ?? randomUUID();
       const [row] = await db
@@ -112,6 +116,7 @@ export function createBuildService(db: Db) {
       check({ i: input.anchorI, j: input.anchorJ }, input.rot, islandId);
 
       const { layout } = await loadLayout(userId);
+      // Форма при переносе берётся у самой постройки, поэтому move её не принимает.
       if (!layout.move(id, { i: input.anchorI, j: input.anchorJ }, input.rot, ISLAND_SIZE, getIsland(islandId))) {
         throw new BuildError(409, "cannot_move");
       }

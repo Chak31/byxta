@@ -146,6 +146,126 @@ describe("buildings", () => {
     expect(badKind.statusCode).toBe(400);
   });
 
+  it("разные виды занимают разное число клеток", async () => {
+    const { token } = await islandUser();
+    const spot = await findSpot(token);
+
+    // Склад занимает квадрат 2x2, башня — одну клетку.
+    const warehouse = await call("POST", "/me/buildings", token, { kind: "warehouse", ...spot, rot: 0 });
+    expect(warehouse.statusCode).toBe(201);
+    const w = warehouse.json() as { id: string; kind: string };
+
+    // Соседняя по диагонали клетка входит в квадрат склада — должна быть занята.
+    const diag = await call("POST", "/me/buildings", token, {
+      kind: "tower",
+      anchorI: spot.anchorI + 1,
+      anchorJ: spot.anchorJ + 1,
+      rot: 0,
+    });
+    expect(diag.statusCode).toBe(409);
+
+    // А клетка через одну по прямой — свободна.
+    const far = await call("POST", "/me/buildings", token, {
+      kind: "tower",
+      anchorI: spot.anchorI + 3,
+      anchorJ: spot.anchorJ,
+      rot: 0,
+    });
+    expect(far.statusCode).toBe(201);
+
+    await call("DELETE", `/me/buildings/${w.id}`, token);
+  });
+
+  it("причал занимает три клетки, башня одна", async () => {
+    const { token } = await islandUser();
+    const spot = await findSpot(token);
+
+    const dock = await call("POST", "/me/buildings", token, { kind: "dock", ...spot, rot: 0 });
+    expect(dock.statusCode).toBe(201);
+    const d = dock.json() as { id: string };
+
+    // Вторая и третья клетки причала заняты, четвёртая свободна.
+    const second = await call("POST", "/me/buildings", token, {
+      kind: "tower",
+      anchorI: spot.anchorI + 1,
+      anchorJ: spot.anchorJ,
+      rot: 0,
+    });
+    expect(second.statusCode).toBe(409);
+
+    const fourth = await call("POST", "/me/buildings", token, {
+      kind: "tower",
+      anchorI: spot.anchorI + 3,
+      anchorJ: spot.anchorJ,
+      rot: 0,
+    });
+    expect(fourth.statusCode).toBe(201);
+
+    await call("DELETE", `/me/buildings/${d.id}`, token);
+  });
+
+  it("башня занимает одну клетку: рядом помещается другая постройка", async () => {
+    const { token } = await islandUser();
+    const spot = await findSpot(token);
+
+    const tower = await call("POST", "/me/buildings", token, { kind: "tower", ...spot, rot: 0 });
+    expect(tower.statusCode).toBe(201);
+    const t = tower.json() as { id: string };
+
+    // Соседняя клетка свободна — прежде дом занимал две, и она была бы занята.
+    const next = await call("POST", "/me/buildings", token, {
+      kind: "tower",
+      anchorI: spot.anchorI + 1,
+      anchorJ: spot.anchorJ,
+      rot: 0,
+    });
+    expect(next.statusCode).toBe(201);
+
+    await call("DELETE", `/me/buildings/${t.id}`, token);
+  });
+
+  it("вид постройки сохраняется и возвращается", async () => {
+    const { token } = await islandUser();
+    const spot = await findSpot(token);
+
+    for (const kind of ["house", "dock", "tower", "warehouse"]) {
+      const res = await call("POST", "/me/buildings", token, { kind, ...spot, rot: 0 });
+      if (res.statusCode !== 201) continue;
+      const created = res.json() as { id: string; kind: string };
+      expect(created.kind).toBe(kind);
+
+      const list = await call("GET", "/me/buildings", token);
+      const found = (list.json() as { buildings: { id: string; kind: string }[] }).buildings.find((b) => b.id === created.id);
+      expect(found?.kind).toBe(kind);
+
+      await call("DELETE", `/me/buildings/${created.id}`, token);
+    }
+  });
+
+  it("при переносе форма постройки не меняется", async () => {
+    const { token } = await islandUser();
+    const spot = await findSpot(token);
+
+    const warehouse = await call("POST", "/me/buildings", token, { kind: "warehouse", ...spot, rot: 0 });
+    expect(warehouse.statusCode).toBe(201);
+    const w = warehouse.json() as { id: string };
+
+    const other = await findSpot(token);
+    const moved = await call("PATCH", `/me/buildings/${w.id}`, token, { ...other, rot: 0 });
+    expect(moved.statusCode).toBe(200);
+
+    // После переноса склад по-прежнему занимает квадрат: диагональ занята.
+    const diag = await call("POST", "/me/buildings", token, {
+      kind: "tower",
+      anchorI: other.anchorI + 1,
+      anchorJ: other.anchorJ + 1,
+      rot: 0,
+    });
+    expect(diag.statusCode).toBe(409);
+
+    await call("DELETE", `/me/buildings/${w.id}`, token);
+  });
+
   it("не даёт трогать чужую постройку", async () => {
     const owner = await islandUser();
     const spot = await findSpot(owner.token);

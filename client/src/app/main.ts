@@ -36,6 +36,12 @@ import {
   passwordStrength,
 } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
+import {
+  BUILDING_KINDS,
+  BUILDING_SHAPES,
+  shapeCells,
+  type BuildingKind,
+} from "@buhta/shared/buildingKinds";
 import { debugPanelWanted, mountDebugPanel, type DebugPanel } from "./debugPanel";
 import { LOGIN_LOOK, applyLook } from "./sceneDefaults";
 import "./app.css";
@@ -841,6 +847,7 @@ function showIsland(islandId: string): void {
     </div>
 
     <div class="build-bar" id="buildBar" hidden>
+      <div class="build-bar__kinds" id="buildKinds"></div>
       <span class="build-bar__hint">Клик — поставить · R — повернуть · Esc — отменить</span>
       <span class="build-bar__count" id="buildBarCount"></span>
       <p class="error build-bar__error" id="err"></p>
@@ -850,19 +857,90 @@ function showIsland(islandId: string): void {
   const buildButton = document.getElementById("buildMode") as HTMLButtonElement;
   const buildBar = document.getElementById("buildBar") as HTMLDivElement;
   const buildBarCount = document.getElementById("buildBarCount") as HTMLElement;
+  const buildKinds = document.getElementById("buildKinds") as HTMLElement;
   const buildCount = document.getElementById("buildCount") as HTMLElement;
 
   const refreshCounts = () => {
     const stats = scene.stats;
+    const used = scene.buildFootprint();
     buildCount.textContent = `${scene.buildingCount()} построек`;
-    buildBarCount.textContent = `свободно ${stats.buildable - scene.buildingCount() * 2} из ${stats.buildable}`;
+    buildBarCount.textContent = `занято ${used} из ${stats.buildable} клеток`;
+  };
+
+  // --- выбор вида постройки
+  const KIND_NAMES: Record<string, string> = {
+    house: "дом",
+    dock: "причал",
+    tower: "башня",
+    warehouse: "склад",
+  };
+  /** Сколько клеток занимает вид — показываем прямо на кнопке. */
+  const KIND_CELLS: Record<string, number> = {
+    house: shapeCells(BUILDING_SHAPES.house),
+    dock: shapeCells(BUILDING_SHAPES.dock),
+    tower: shapeCells(BUILDING_SHAPES.tower),
+    warehouse: shapeCells(BUILDING_SHAPES.warehouse),
+  };
+
+  buildKinds.innerHTML = BUILDING_KINDS.map(
+    (k) =>
+      `<button type="button" class="build-bar__kind" data-kind="${k}" title="${KIND_NAMES[k]} · ${KIND_CELLS[k]} кл.">` +
+      `${KIND_NAMES[k]}<i>${KIND_CELLS[k]}</i></button>`,
+  ).join("");
+
+  const markKind = () => {
+    buildKinds.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach((b) => {
+      b.classList.toggle("is-on", b.dataset.kind === scene.buildingKind);
+    });
+  };
+
+  buildKinds.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach((b) => {
+    b.onclick = () => {
+      scene.setBuildingKind(b.dataset.kind as BuildingKind);
+      markKind();
+    };
+  });
+
+  /** Подтверждение удаления: сначала спрашиваем, потом убираем. */
+  const confirmRemove = (): boolean => {
+    const id = scene.selectedBuilding();
+    if (!id) return false;
+    const kind = scene.buildingKindOf(id);
+    if (!window.confirm(`Убрать «${KIND_NAMES[kind] ?? "постройку"}»? Это нельзя отменить.`)) return false;
+    void persistRemove(id);
+    return true;
+  };
+
+  const persistRemove = async (id: string) => {
+    // Сначала сервер, потом сцена: иначе при отказе постройка исчезнет на экране,
+    // но останется в базе и вернётся после перезагрузки.
+    try {
+      await authed("DELETE", `/me/buildings/${id}`);
+      scene.removeBuilding(id);
+    } catch (err) {
+      setError(errorText(err));
+    }
+    refreshCounts();
   };
 
   /** Сохраняет постановку на сервере; при ошибке откатывает местное изменение. */
-  const persistPlace = async (placed: { id: string; anchorI: number; anchorJ: number; rot: number }) => {
+  const persistPlace = async (placed: {
+    id: string;
+    anchorI: number;
+    anchorJ: number;
+    rot: number;
+    kind: BuildingKind;
+  }) => {
     try {
-      await authed("POST", "/me/buildings", { id: placed.id, kind: "house", anchorI: placed.anchorI, anchorJ: placed.anchorJ, rot: placed.rot });
+      await authed("POST", "/me/buildings", {
+        id: placed.id,
+        kind: placed.kind,
+        anchorI: placed.anchorI,
+        anchorJ: placed.anchorJ,
+        rot: placed.rot,
+      });
     } catch (err) {
+      // Сервер отказал — убираем постройку, которой нет в базе.
       scene.removeBuilding(placed.id);
       setError(errorText(err));
     }
@@ -870,6 +948,35 @@ function showIsland(islandId: string): void {
   };
 
   scene.onBuildingPlaced = persistPlace;
+
+  /** Сохраняет перенос. При отказе возвращает постройку на место, иначе
+   * экран и база разойдутся: игрок видит одно, после перезагрузки — другое. */
+  const persistMove = async (moved: { id: string; anchorI: number; anchorJ: number; rot: number }) => {
+    try {
+      await authed("PATCH", `/me/buildings/${moved.id}`, {
+        anchorI: moved.anchorI,
+        anchorJ: moved.anchorJ,
+        rot: moved.rot,
+      });
+    } catch (err) {
+      // Перечитываем список с сервера: он — источник правды, а не наша копия.
+      await reloadBuildings();
+      setError(errorText(err));
+    }
+    refreshCounts();
+  };
+
+  scene.onBuildingMoved = persistMove;
+
+  /** Перечитать постройки с сервера и показать их в сцене. */
+  const reloadBuildings = async () => {
+    try {
+      const data = await authed<{ buildings: BuildingDto[] }>("GET", "/me/buildings");
+      scene.loadBuildings(data.buildings);
+    } catch {
+      /* без сохранённых построек играть можно */
+    }
+  };
 
   buildButton.onclick = () => {
     const on = !scene.isBuildMode;
@@ -879,6 +986,14 @@ function showIsland(islandId: string): void {
     buildBar.hidden = !on;
     refreshCounts();
   };
+
+  // Удаление выбранной постройки: Delete или Backspace. С подтверждением.
+  window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && scene.isBuildMode) {
+      if (confirmRemove()) e.preventDefault();
+    }
+  });
 
   // «B» — тот же переключатель, что и кнопка внизу.
   window.addEventListener("keydown", (e) => {
@@ -983,12 +1098,7 @@ function showIsland(islandId: string): void {
   })();
 
   void (async () => {
-    try {
-      const data = await authed<{ buildings: BuildingDto[] }>("GET", "/me/buildings");
-      scene.loadBuildings(data.buildings);
-    } catch {
-      /* без сохранённых построек играть можно */
-    }
+    await reloadBuildings();
     refreshCounts();
   })();
 }

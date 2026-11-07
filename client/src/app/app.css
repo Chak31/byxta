@@ -905,6 +905,13 @@ input[type="text"]:focus {
     border-radius: 14px;
   }
 
+  .build-bar__kinds {
+    padding-right: 0;
+    border-right: none;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
   .auth {
     grid-template-columns: 1fr;
     justify-content: center;
@@ -1011,6 +1018,50 @@ input[type="text"]:focus {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(8px);
   z-index: 6;
+}
+
+/* Виды построек: кнопка с числом занимаемых клеток. */
+.build-bar__kinds {
+  display: flex;
+  gap: 4px;
+  padding-right: 14px;
+  border-right: 1px solid var(--line);
+}
+
+.build-bar__kind {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: #cfe4ee;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.build-bar__kind i {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.build-bar__kind:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.build-bar__kind.is-on {
+  color: #04202a;
+  font-weight: 700;
+  background: linear-gradient(180deg, var(--accent-hi), var(--accent));
+  border-color: transparent;
+}
+
+.build-bar__kind.is-on i {
+  color: #04202a;
+  opacity: 0.7;
 }
 
 .build-bar__hint {

@@ -1,5 +1,6 @@
 import { isCellBuildable, type IslandSpec } from "./island";
 import { cellKey, type Cell } from "./build";
+import { BUILDING_SHAPES, type BuildingShape } from "./buildingKinds";
 
 export type Rotation = 0 | 1 | 2 | 3;
 
@@ -15,23 +16,51 @@ const STEP: Array<[number, number]> = [
   [0, -1],
 ];
 
-export function footprintCells(anchor: Cell, rot: Rotation): Cell[] {
-  const [dx, dz] = STEP[rot];
-  return [anchor, { i: anchor.i + dx, j: anchor.j + dz }];
+/**
+ * Клетки, которые занимает постройка.
+ *
+ * along — сколько клеток вдоль направления поворота, across — поперёк.
+ * Раньше форма была одна на все виды (две клетки), поэтому причал и башня
+ * занимали столько же места, сколько дом.
+ */
+export function footprintCells(
+  anchor: Cell,
+  rot: Rotation,
+  shape: BuildingShape = BUILDING_SHAPES.house,
+): Cell[] {
+  const [di, dj] = STEP[rot];
+  // Перпендикуляр к направлению: поворот на 90° против часовой.
+  const [pi, pj] = [-dj, di];
+  const cells: Cell[] = [];
+  for (let a = 0; a < shape.along; a++) {
+    for (let c = 0; c < shape.across; c++) {
+      cells.push({ i: anchor.i + a * di + c * pi, j: anchor.j + a * dj + c * pj });
+    }
+  }
+  return cells;
 }
 
 export interface Placement {
   id: string;
   anchor: Cell;
   rot: Rotation;
+  /** Форма хранится вместе с постройкой: при переносе её не нужно спрашивать заново. */
+  shape: BuildingShape;
 }
 
 export class Layout {
   private readonly items = new Map<string, Placement>();
   private readonly owner = new Map<string, string>();
 
-  canPlace(anchor: Cell, rot: Rotation, size: number, spec: IslandSpec, ignoreId?: string): boolean {
-    return footprintCells(anchor, rot).every((c) => {
+  canPlace(
+    anchor: Cell,
+    rot: Rotation,
+    size: number,
+    spec: IslandSpec,
+    shape: BuildingShape = BUILDING_SHAPES.house,
+    ignoreId?: string,
+  ): boolean {
+    return footprintCells(anchor, rot, shape).every((c) => {
       if (c.i < 0 || c.j < 0 || c.i >= size || c.j >= size) return false;
       if (!isCellBuildable(c.i, c.j, size, spec)) return false;
       const who = this.owner.get(cellKey(c));
@@ -39,33 +68,40 @@ export class Layout {
     });
   }
 
-  place(anchor: Cell, rot: Rotation, size: number, spec: IslandSpec): string | null {
-    if (!this.canPlace(anchor, rot, size, spec)) return null;
+  place(
+    anchor: Cell,
+    rot: Rotation,
+    size: number,
+    spec: IslandSpec,
+    shape: BuildingShape = BUILDING_SHAPES.house,
+  ): string | null {
+    if (!this.canPlace(anchor, rot, size, spec, shape)) return null;
     const id = newId();
-    this.items.set(id, { id, anchor, rot });
-    this.occupy(id, anchor, rot);
+    this.items.set(id, { id, anchor, rot, shape });
+    this.occupy(id, anchor, rot, shape);
     return id;
   }
 
   move(id: string, anchor: Cell, rot: Rotation, size: number, spec: IslandSpec): boolean {
     const current = this.items.get(id);
-    if (!current || !this.canPlace(anchor, rot, size, spec, id)) return false;
-    this.release(current.anchor, current.rot);
-    this.items.set(id, { id, anchor, rot });
-    this.occupy(id, anchor, rot);
+    // Форма берётся у самой постройки: перенос не должен менять её размер.
+    if (!current || !this.canPlace(anchor, rot, size, spec, current.shape, id)) return false;
+    this.release(current.anchor, current.rot, current.shape);
+    this.items.set(id, { id, anchor, rot, shape: current.shape });
+    this.occupy(id, anchor, rot, current.shape);
     return true;
   }
 
   /** Восстанавливает уже существующую постройку с её настоящим id (загрузка с сервера). */
-  adopt(id: string, anchor: Cell, rot: Rotation): void {
-    this.items.set(id, { id, anchor, rot });
-    this.occupy(id, anchor, rot);
+  adopt(id: string, anchor: Cell, rot: Rotation, shape: BuildingShape = BUILDING_SHAPES.house): void {
+    this.items.set(id, { id, anchor, rot, shape });
+    this.occupy(id, anchor, rot, shape);
   }
 
   remove(id: string): void {
     const current = this.items.get(id);
     if (!current) return;
-    this.release(current.anchor, current.rot);
+    this.release(current.anchor, current.rot, current.shape);
     this.items.delete(id);
   }
 
@@ -82,11 +118,11 @@ export class Layout {
     return [...this.items.values()];
   }
 
-  private occupy(id: string, anchor: Cell, rot: Rotation) {
-    for (const c of footprintCells(anchor, rot)) this.owner.set(cellKey(c), id);
+  private occupy(id: string, anchor: Cell, rot: Rotation, shape: BuildingShape) {
+    for (const c of footprintCells(anchor, rot, shape)) this.owner.set(cellKey(c), id);
   }
 
-  private release(anchor: Cell, rot: Rotation) {
-    for (const c of footprintCells(anchor, rot)) this.owner.delete(cellKey(c));
+  private release(anchor: Cell, rot: Rotation, shape: BuildingShape) {
+    for (const c of footprintCells(anchor, rot, shape)) this.owner.delete(cellKey(c));
   }
 }
