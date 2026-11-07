@@ -10,7 +10,7 @@ import { Scene } from "@babylonjs/core/scene.js";
 import type { DepthRenderer } from "@babylonjs/core/Rendering/depthRenderer.js";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import type { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial.js";
+import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial.js";
 import type { Observer } from "@babylonjs/core/Misc/observable.js";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js";
 import "@babylonjs/core/Meshes/thinInstanceMesh.js";
@@ -774,28 +774,19 @@ export class PreviewScene {
     this.lastTick = now;
     if (!this.clockOn) return;
 
-    const beforeSun = this.sunAtHours(this.gameHours);
     const advanced = advanceClock(this.gameHours, this.gameDays, delta, this.timeSpeed);
     this.gameHours = advanced.hours;
     this.gameDays = advanced.days;
-    const afterSun = this.sunAtHours(this.gameHours);
 
-    // Небо и вода перекрашиваются не каждый кадр, а когда свет заметно сдвинулся.
-    // Сравниваем не только ночь: закат меняется и днём, по высоте солнца.
-    const moved =
-      Math.abs(afterSun.nightMix - beforeSun.nightMix) > 0.002 ||
-      Math.abs(afterSun.elevation - beforeSun.elevation) > 0.0015;
-
-    if (moved) {
-      this.applyTimeOfDay();
-      this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
-      this.applySeabedHorizon();
-    }
+    // Пересчитываем свет каждый кадр. Раньше здесь стоял порог: обновлять,
+    // только если высота солнца сдвинулась больше 0.0015. Но сравнивалось
+    // изменение за один кадр — 2e-5 часа, — и порог не достигался никогда.
+    // Из-за этого солнце стояло на месте, а небо не перекрашивалось.
+    // Сами вычисления дешёвые: это установка униформ, материал не пересобирается.
+    this.applyTimeOfDay();
+    this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
+    this.applySeabedHorizon();
     this.onTimeChanged?.(this.gameHours, this.gameDays);
-  }
-
-  private sunAtHours(h: number) {
-    return sunAt(h);
   }
 
   /** Свет солнца и подсветка неба по текущему времени. */
@@ -835,6 +826,16 @@ export class PreviewScene {
 
     // Ночью тени мягче: тёмные тени поверх тёмной сцены дают кашу.
     this.shadows.darkness = 0.42 - 0.16 * n;
+
+    // Пена у берега — обычный плоский шейдер без света, поэтому её яркость
+    // задаётся вручную. Иначе белое кольцо светится сквозь остров в темноте.
+    const foamMat = this.foam?.material;
+    if (foamMat instanceof ShaderMaterial) {
+      // Днём почти белая, ночью едва различима, в сумерках гаснет плавно.
+      foamMat.setFloat("foamLight", 1 - n * 0.82);
+      // Ночью уходит в холодный синий: тёплый белый в темноте читается как лампа.
+      foamMat.setColor3("foamTint", new Color3(1 - n * 0.45, 1 - n * 0.32, 1 - n * 0.1));
+    }
   }
 
   /** Подписка на смену времени: интерфейс показывает часы. */
