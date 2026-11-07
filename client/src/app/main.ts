@@ -141,9 +141,7 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
   const theme = readTheme();
   applyTheme(theme);
   if (theme === "window") {
-    const bg = showcaseScene();
-    bg.setHeroCamera();
-    bg.startCameraDrift();
+    showcaseScene();
   } else {
     canvas.hidden = true;
   }
@@ -374,9 +372,7 @@ function showForgot(notice = ""): void {
   const theme = readTheme();
   applyTheme(theme);
   if (theme === "window") {
-    const bg = showcaseScene();
-    bg.setHeroCamera();
-    bg.startCameraDrift();
+    showcaseScene();
   } else {
     canvas.hidden = true;
   }
@@ -439,9 +435,7 @@ function showForgot(notice = ""): void {
 function showReset(token: string): void {
   applyTheme(readTheme());
   if (readTheme() === "window") {
-    const bg = showcaseScene();
-    bg.setHeroCamera();
-    bg.startCameraDrift();
+    showcaseScene();
     scrim.hidden = false;
   } else {
     canvas.hidden = true;
@@ -523,9 +517,7 @@ function showCode(email: string, devCode?: string): void {
   applyTheme(readTheme());
   // Остров остаётся на фоне: экран кода выглядит частью игры, а не отдельной страницей.
   if (readTheme() === "window") {
-    const bg = showcaseScene();
-    bg.setHeroCamera();
-    bg.startCameraDrift();
+    showcaseScene();
     scrim.hidden = false;
   } else {
     canvas.hidden = true;

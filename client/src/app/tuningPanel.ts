@@ -30,18 +30,18 @@ export interface Tuning {
 
 /** Значения по умолчанию: то, что стоит в коде, пока не подобрано лучше. */
 export const DEFAULT_TUNING: Tuning = {
-  alpha: 1.32,
-  beta: 1.545,
-  radius: 38,
+  alpha: -5.1681,
+  beta: 1.3834,
+  radius: 64,
   targetY: 0.15,
   time: "sunset",
   cover: "dense",
   cloudShadow: true,
   waves: "calm",
   spectrum: 40,
-  color: "turquoise",
-  sunDisk: 0.038,
-  sunIntensity: 12,
+  color: "deepBlue",
+  sunDisk: 0.07,
+  sunIntensity: 26,
   drift: true,
 };
 
@@ -154,7 +154,7 @@ export function mountTuning(getScene: () => PreviewScene): TuningPanel {
         </label>
         <label class="tune__range">
           <span>Яркость <b data-out="sunIntensity"></b></span>
-          <input type="range" data-rng="sunIntensity" min="1" max="24" step="0.5">
+          <input type="range" data-rng="sunIntensity" min="1" max="48" step="0.5">
         </label>
       </div>
 

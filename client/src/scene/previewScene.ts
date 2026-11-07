@@ -135,7 +135,7 @@ export class PreviewScene {
     this.pipeline.fxaaEnabled = true;
     this.pipeline.bloomEnabled = true;
     this.pipeline.bloomThreshold = 1.0;
-    this.pipeline.bloomWeight = 0.1;
+    this.pipeline.bloomWeight = 0.14;
     this.pipeline.bloomKernel = 48;
 
     // Без тонмаппинга всё ярче белого просто срезалось в белый: небо, вода и диск солнца сливались.

@@ -177,24 +177,26 @@ vec3 skyAt(vec3 d) {
   vec3 dir = normalize(d);
   float ang = acos(clamp(dot(dir, sunTo), -1.0, 1.0));
 
-  // Облака считаем до солнца: плотное облако должно перекрывать диск, а не пропускать его.
+  // Порядок важен: сначала небо и облака, солнце — последним, поверх них.
+  // Иначе облака затирают диск, и он выглядит бледным пятном даже на максимуме яркости.
   float dens = 0.0;
   if (cloudCover > 0.0 && d.y > 0.01) {
     vec2 uv = d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.012, time * 0.006);
     dens = smoothstep(1.0 - cloudCover, 1.0 - cloudCover + 0.25, fbm(uv)) * smoothstep(0.01, 0.2, d.y);
   }
 
-  // Диск солнца задаётся размером в радианах и мягким краем.
-  // Плотные облака приглушают его, но не гасят полностью: сквозь них видно светлое пятно.
-  float disk = smoothstep(sunDisk, sunDisk * 0.55, ang);
-  float glow = pow(max(dot(dir, sunTo), 0.0), 10.0) * 0.10;
-  float through = 1.0 - dens * 0.38;
-  sky += sunColor * (disk * sunIntensity + glow) * through;
-
   if (dens > 0.0) {
     vec3 cloudCol = mix(sky, vec3(1.0), 0.62) * mix(vec3(1.0), sunColor, 0.22);
     sky = mix(sky, cloudCol, dens * 0.9);
   }
+
+  // Диск солнца: плотное ядро и короткий мягкий край.
+  float disk = smoothstep(sunDisk, sunDisk * 0.72, ang);
+  float halo = pow(max(dot(dir, sunTo), 0.0), 8.0) * 0.18;
+  // Облака ослабляют свет, но не гасят его: сквозь плотные тучи солнце всё равно видно.
+  float through = 1.0 - dens * 0.30;
+
+  sky += sunColor * (disk * sunIntensity + halo) * through;
   if (nightMix > 0.0) {
     vec3 nightSky = mix(vec3(0.012, 0.02, 0.05), vec3(0.03, 0.05, 0.1), clamp(y, 0.0, 1.0));
     vec3 sp = normalize(d) * 90.0;
