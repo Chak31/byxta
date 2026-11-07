@@ -14,7 +14,7 @@ import { moonAt, sunAt } from "@buhta/shared/gametime";
 const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
 /** Радиус воды. Меняется из отладочной панели, поэтому не const. */
-export let POLAR_RADIUS = 12000;
+export const POLAR_RADIUS = 12000;
 const POLAR_SEGMENTS = 512;
 /**
  * Радиус купола неба. Купол — сфера вокруг камеры, и всё, что дальше него,
@@ -688,10 +688,6 @@ void main(void) {
 `;
 
 export interface WaterHandle {
-  /** Сменить радиус воды: пересобирает сетку и перенастраивает туман. */
-  setRadius: (radius: number) => void;
-  /** Красить воду цветами неба вместо пресета. */
-  setSkyTint: (on: boolean) => void;
   update: (timeSeconds: number, cameraPosition: Vector3) => void;
   setColorPreset: (name: ColorPresetName) => void;
   setWavePreset: (name: WavePresetName) => void;
@@ -781,7 +777,6 @@ export function buildWater(
 ): WaterHandle {
   const skyOpts: SkyOptions = { ...DEFAULT_SKY };
   // Цвет воды берётся у неба, а не из пресета: убирает расхождение на закате.
-  let skyTinted = false;
   let timeSeconds = 0;
   let island = initialIsland;
   let waveName: WavePresetName = "choppy";
@@ -907,12 +902,6 @@ export function buildWater(
 
     skyMaterial.setColor3("zenithColor", new Color3(...zenith));
     skyMaterial.setColor3("horizonColor", new Color3(...horizon));
-    // Вода получает те же цвета, что и небо: иначе на закате небо тёплое,
-    // а вода остаётся холодной, и стык у горизонта читается как обрыв.
-    if (skyTinted && material) {
-      material.setColor3("zenithColor", new Color3(...zenith));
-      material.setColor3("horizonColor", new Color3(...horizon));
-    }
     // Фон сцены за пределами купола — тот же горизонт, иначе видна кромка.
     scene.clearColor = new Color3(...horizon).toColor4();
     return horizon;
@@ -979,7 +968,6 @@ export function buildWater(
 
     material?.dispose();
     material = next;
-    if (skyTinted) applySkyColors();
     if (!meshes[variants.edge]) {
       meshes[variants.edge] = variants.edge === "square" ? buildSquareMesh(scene) : buildPolarMesh(scene);
       meshes[variants.edge]!.isPickable = false;
@@ -1019,24 +1007,6 @@ export function buildWater(
     setVariants(patch) {
       variants = { ...variants, ...patch };
       rebuild();
-    },
-    setRadius(radius) {
-      if (radius === POLAR_RADIUS) return;
-      POLAR_RADIUS = radius;
-      // Старая полярная сетка построена под прежний радиус — выбрасываем её,
-      // иначе край воды останется на прежнем расстоянии.
-      const stale = meshes.polar;
-      delete meshes.polar;
-      if (stale) {
-        stale.material = null;
-        stale.dispose();
-      }
-      rebuild();
-    },
-    setSkyTint(on) {
-      skyTinted = on;
-      if (material) applyColors(material, COLOR_PRESETS[colorName]);
-      applySkyColors();
     },
 
     setSky(patch) {

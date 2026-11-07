@@ -260,42 +260,6 @@ export class PreviewScene {
     this.camera.minZ = 0.5;
   }
 
-  /** Радиус воды. Сетка и туман пересобираются, дно подстраивается. */
-  setWaterRadius(radius: number) {
-    this.water?.setRadius(radius);
-    this.applyCameraFar();
-    // Дно должно совпадать с новым радиусом, иначе за водой видна пустота.
-    this.seabed.material?.dispose();
-    this.seabedFade = null;
-    this.seabed.dispose();
-    this.seabed = this.buildSeabed();
-    this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
-  }
-
-  /** Красить воду цветами неба, а не пресетом. */
-  setWaterSkyTint(on: boolean) {
-    this.water?.setSkyTint(on);
-  }
-
-  /**
-   * Кадр. «Низкий» опускает взгляд ниже: линия горизонта уходит за верхний
-   * край, и край воды не виден вообще, каким бы ни был радиус.
-   */
-  setFrameMode(mode: "normal" | "low") {
-    if (mode === "low") {
-      // beta больше pi/2 уводит камеру ПОД воду: кадр становится чёрным.
-      // Держим чуть выше плоскости воды, взгляд почти горизонтальный.
-      this.camera.beta = 1.52;
-      this.camera.upperBetaLimit = 1.54;
-      this.camera.lowerBetaLimit = 1.0;
-      this.camera.target.set(0, this.plateau * 0.35, 0);
-    } else {
-      this.camera.upperBetaLimit = 1.44;
-      this.camera.lowerBetaLimit = 0.34;
-      this.camera.beta = 0.95;
-      this.camera.target.set(0, this.plateau * 0.45, 0);
-    }
-  }
 
   private buildWaterSurface() {
     this.applyCameraFar();
