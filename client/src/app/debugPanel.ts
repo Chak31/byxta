@@ -18,7 +18,7 @@ import {
   sunAt,
 } from "@buhta/shared/gametime";
 import type { PreviewScene } from "../scene/previewScene";
-import type { CoverMode, ColorPresetName } from "../core/waterSurface";
+import { RADIUS_CHOICES, type CoverMode, type ColorPresetName } from "../core/waterSurface";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
 
 const STORAGE_KEY = "buhta.debugPanel";
@@ -59,6 +59,13 @@ const COVER_NAMES: Record<CoverMode, string> = {
   clear: "ясно",
   few: "редкие",
   dense: "плотные",
+};
+
+const RADIUS_NAMES: Record<number, string> = {
+  2500: "2.5к",
+  8000: "8к",
+  12000: "12к",
+  20000: "20к",
 };
 
 const COLOR_NAMES: Record<ColorPresetName, string> = {
@@ -165,6 +172,25 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       </section>
 
       <section class="debug__group">
+        <span class="debug__label">Горизонт воды</span>
+        <div class="debug__row" data-seg="radius">
+          ${RADIUS_CHOICES.map((r) => `<button type="button" data-radius="${r}">${RADIUS_NAMES[r]}</button>`).join("")}
+        </div>
+        <div class="debug__row" data-seg="tint">
+          <button type="button" data-tint="off">цвет пресета</button>
+          <button type="button" data-tint="on">цвет неба</button>
+        </div>
+        <div class="debug__row" data-seg="frame">
+          <button type="button" data-frame="normal">кадр обычный</button>
+          <button type="button" data-frame="low">кадр низкий</button>
+        </div>
+        <div class="debug__note">
+          радиус 2.5к/8к/12к/20к · «цвет неба» убирает стык на закате ·
+          «кадр низкий» прячет горизонт
+        </div>
+      </section>
+
+      <section class="debug__group">
         <span class="debug__label">Свет</span>
         <label class="debug__slider">Яркость солнца
           <input type="range" id="dbgSun" min="4" max="40" step="0.5" value="26">
@@ -194,6 +220,9 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     mark("color", "color", current.color);
     mark("spectrum", "spectrum", String(current.spectrum));
     mark("speed", "speed", String(scene.clockSpeed));
+    mark("radius", "radius", String(current.radius));
+    mark("tint", "tint", current.tint);
+    mark("frame", "frame", current.frame);
   };
 
   // Значения, которые живут в панели, а не в сцене: их не прочитать обратно.
@@ -202,6 +231,9 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     cover: "dense" as CoverMode,
     color: "deepBlue" as ColorPresetName,
     spectrum: 40 as SpectrumSize,
+    radius: 12000,
+    tint: "off" as "on" | "off",
+    frame: "normal" as "normal" | "low",
   };
 
   const repaint = () => {
@@ -294,6 +326,30 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       b.onclick = () => {
         current.spectrum = Number(b.dataset.spectrum) as SpectrumSize;
         scene.setSpectrumSize(current.spectrum);
+        syncSegments();
+      };
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-radius]").forEach((b) => {
+      b.onclick = () => {
+        current.radius = Number(b.dataset.radius);
+        scene.setWaterRadius(current.radius);
+        syncSegments();
+      };
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-tint]").forEach((b) => {
+      b.onclick = () => {
+        current.tint = b.dataset.tint === "on" ? "on" : "off";
+        scene.setWaterSkyTint(current.tint === "on");
+        syncSegments();
+      };
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-frame]").forEach((b) => {
+      b.onclick = () => {
+        current.frame = b.dataset.frame === "low" ? "low" : "normal";
+        scene.setFrameMode(current.frame);
         syncSegments();
       };
     });

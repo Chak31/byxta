@@ -132,6 +132,9 @@ export class PreviewScene {
     this.camera.upperRadiusLimit = size * 1.5;
     this.camera.wheelPrecision = 16;
     this.camera.wheelDeltaPercentage = 0.02;
+    // Без явного maxZ Babylon ставит 10000: вода обрезалась раньше, чем
+    // успевала раствориться в небе, и был виден край круга.
+    this.applyCameraFar()
 
     this.hemi = new HemisphericLight("hemi", new Vector3(0.15, 1, 0.1), this.scene);
     this.hemi.intensity = 0.6;
@@ -251,7 +254,51 @@ export class PreviewScene {
     this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
   }
 
+  /** Дальность отсечения камеры: вода должна доходить до конца радиуса. */
+  private applyCameraFar() {
+    this.camera.maxZ = Math.max(20000, POLAR_RADIUS * 1.5);
+    this.camera.minZ = 0.5;
+  }
+
+  /** Радиус воды. Сетка и туман пересобираются, дно подстраивается. */
+  setWaterRadius(radius: number) {
+    this.water?.setRadius(radius);
+    this.applyCameraFar();
+    // Дно должно совпадать с новым радиусом, иначе за водой видна пустота.
+    this.seabed.material?.dispose();
+    this.seabedFade = null;
+    this.seabed.dispose();
+    this.seabed = this.buildSeabed();
+    this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
+  }
+
+  /** Красить воду цветами неба, а не пресетом. */
+  setWaterSkyTint(on: boolean) {
+    this.water?.setSkyTint(on);
+  }
+
+  /**
+   * Кадр. «Низкий» опускает взгляд ниже: линия горизонта уходит за верхний
+   * край, и край воды не виден вообще, каким бы ни был радиус.
+   */
+  setFrameMode(mode: "normal" | "low") {
+    if (mode === "low") {
+      // beta больше pi/2 уводит камеру ПОД воду: кадр становится чёрным.
+      // Держим чуть выше плоскости воды, взгляд почти горизонтальный.
+      this.camera.beta = 1.52;
+      this.camera.upperBetaLimit = 1.54;
+      this.camera.lowerBetaLimit = 1.0;
+      this.camera.target.set(0, this.plateau * 0.35, 0);
+    } else {
+      this.camera.upperBetaLimit = 1.44;
+      this.camera.lowerBetaLimit = 0.34;
+      this.camera.beta = 0.95;
+      this.camera.target.set(0, this.plateau * 0.45, 0);
+    }
+  }
+
   private buildWaterSurface() {
+    this.applyCameraFar();
     this.water = buildWater(this.scene, this.sunDirection, this.size, this.depthRenderer.getDepthMap(), this.island);
   }
 
