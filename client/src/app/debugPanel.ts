@@ -222,13 +222,13 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     panel.querySelector('[data-act="hide"]')?.addEventListener("click", () => hide());
 
     panel.querySelector<HTMLInputElement>("#dbgHours")?.addEventListener("input", (e) => {
-      scene.setHours(Number((e.target as HTMLInputElement).value));
+      scene.requestHours(Number((e.target as HTMLInputElement).value));
       repaint();
     });
 
     panel.querySelectorAll<HTMLButtonElement>("[data-hours]").forEach((b) => {
       b.onclick = () => {
-        scene.setHours(Number(b.dataset.hours));
+        scene.requestHours(Number(b.dataset.hours));
         repaint();
       };
     });

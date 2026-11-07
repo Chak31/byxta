@@ -13,7 +13,7 @@ import { moonAt, sunAt } from "@buhta/shared/gametime";
 
 const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
-export const POLAR_RADIUS = 300;
+export const POLAR_RADIUS = 900;
 const POLAR_SEGMENTS = 512;
 const SKY_RADIUS = 500;
 

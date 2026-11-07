@@ -17,6 +17,7 @@ export default defineConfig({
       "/auth": api,
       "/me": api,
       "/health": api,
+      "/world": api,
     },
   },
 });

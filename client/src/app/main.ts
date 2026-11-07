@@ -940,6 +940,29 @@ function showIsland(islandId: string): void {
   debugPanel?.destroy();
   debugPanel = mountDebugPanel(scene);
   if (debugPanelWanted()) debugPanel.show();
+  // --- мировые часы с сервера ---
+  // Время общее для всех и не сбрасывается при перезагрузке страницы.
+  // Сцена идёт между опросами сама, сервер поправляет раз в 10 секунд.
+  const syncWorldTime = async () => {
+    try {
+      const t = await fetch("/world/time").then((r) => r.json() as Promise<{ hours: number; days: number; speed: number }>);
+      scene.applyServerTime(t);
+    } catch {
+      // Сервер недоступен — сцена продолжает идти по последнему времени.
+    }
+  };
+  void syncWorldTime();
+  const worldTimer = window.setInterval(() => void syncWorldTime(), 10_000);
+  window.addEventListener("beforeunload", () => window.clearInterval(worldTimer));
+
+  // Изменения уходят на сервер. Без входа менять нельзя, поэтому ошибки молчим.
+  scene.onClockSpeedChanged = (speed) => {
+    void authed("PUT", "/world/speed", { speed }).catch(() => {});
+  };
+  scene.onHoursChanged = (hours) => {
+    void authed("PUT", "/world/hours", { hours }).catch(() => {});
+  };
+
   // В игре часы идут. На экране входа стоят.
   scene.setClockRunning(true);
 

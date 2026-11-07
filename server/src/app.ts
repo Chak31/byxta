@@ -7,6 +7,8 @@ import { AuthError, createAuthService } from "./auth/service";
 import { registerAuthRoutes } from "./auth/routes";
 import { BuildError, createBuildService } from "./buildings";
 import { registerBuildRoutes } from "./buildRoutes";
+import { createWorldClock } from "./worldClock";
+import { registerWorldRoutes } from "./worldRoutes";
 
 export interface Deps {
   db: Db;
@@ -44,6 +46,7 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   registerAuthRoutes(app, { auth, db, jwtSecret });
 
   const build = createBuildService(db);
+  registerWorldRoutes(app, { clock: createWorldClock(db), jwtSecret });
   registerBuildRoutes(app, { build, db, jwtSecret });
 
   return app;

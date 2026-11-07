@@ -1,4 +1,4 @@
-import { pgSchema, uuid, text, timestamp, integer, index } from "drizzle-orm/pg-core";
+import { pgSchema, uuid, text, timestamp, integer, doublePrecision, index } from "drizzle-orm/pg-core";
 
 export const app = pgSchema("app");
 
@@ -72,3 +72,11 @@ export const refreshTokens = app.table(
   },
   (t) => [index("refresh_tokens_family_idx").on(t.familyId)],
 );
+
+/** Мировые часы. Одна строка: момент начала мира и стартовое время суток. */
+export const worldClock = app.table("world_clock", {
+  id: integer("id").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  startHours: doublePrecision("start_hours").notNull(),
+  speed: doublePrecision("speed").notNull(),
+});

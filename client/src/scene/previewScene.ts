@@ -737,9 +737,35 @@ export class PreviewScene {
   }
 
   /** Включить циклический ход времени с заданной скоростью. */
+  /**
+   * Применить время, пришедшее с сервера. Между опросами сцена идёт сама
+   * по скорости из ответа, поэтому часы плавные, а не скачут раз в несколько секунд.
+   */
+  applyServerTime(t: { hours: number; days: number; speed: number }): void {
+    this.gameHours = ((t.hours % 24) + 24) % 24;
+    this.gameDays = Math.max(0, Math.floor(t.days));
+    this.timeSpeed = t.speed;
+    this.applyTimeOfDay();
+    this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
+    this.applySeabedHorizon();
+    this.onTimeChanged?.(this.gameHours, this.gameDays);
+  }
+
+  /** Скорость меняется локально сразу и уходит на сервер через колбэк. */
   setClockSpeed(speed: number): void {
     this.timeSpeed = speed;
+    this.onClockSpeedChanged?.(speed);
   }
+
+  /** Перемотка по часам: локально сразу, на сервер через колбэк. */
+  requestHours(hours: number): void {
+    this.setHours(hours);
+    this.onHoursChanged?.(this.gameHours);
+  }
+
+  /** Колбэки для отправки изменений на сервер. */
+  onClockSpeedChanged: ((speed: number) => void) | null = null;
+  onHoursChanged: ((hours: number) => void) | null = null;
 
   get clockSpeed(): number {
     return this.timeSpeed;
@@ -792,6 +818,7 @@ export class PreviewScene {
       this.applySeabedHorizon();
     }
     this.onTimeChanged?.(this.gameHours, this.gameDays);
+    this.onHoursChanged?.(this.gameHours);
   }
 
   private sunAtHours(h: number) {
