@@ -9,7 +9,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { makeWaves, oceanGlsl, type OceanParams, type SpectrumSize, type WavePresetName } from "@buhta/shared/ocean";
 import { islandRadiusGlsl, type IslandSpec } from "@buhta/shared/island";
-import { sunAt } from "@buhta/shared/gametime";
+import { moonAt, sunAt } from "@buhta/shared/gametime";
 
 const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
@@ -36,6 +36,15 @@ export interface SkyOptions {
   sunDisk: number;
   /** Яркость диска. Выше — заметнее ореол и пересвет. */
   sunIntensity: number;
+  /**
+   * Часы с начала мира. Нужны для фазы луны: она считается по номеру дня,
+   * а не по времени внутри суток. Если не заданы, берутся просто часы.
+   */
+  worldHours?: number | undefined;
+  /** Угловой радиус диска луны в радианах. Чуть меньше солнца. */
+  moonDisk: number;
+  /** Яркость луны при полном диске. */
+  moonIntensity: number;
 }
 
 export const DEFAULT_SKY: SkyOptions = {
@@ -45,6 +54,9 @@ export const DEFAULT_SKY: SkyOptions = {
   cloudShadow: false,
   sunDisk: 0.038,
   sunIntensity: 12,
+  // Луна чуть меньше солнца (0.07), а не вдвое: так просили.
+  moonDisk: 0.062,
+  moonIntensity: 3.2,
 };
 
 const COVER_VALUE: Record<CoverMode, number> = { clear: 0, few: 0.45, dense: 0.7 };
@@ -110,6 +122,12 @@ export const COLOR_PRESETS = {
 
 export type ColorPresetName = keyof typeof COLOR_PRESETS;
 
+/** Плавная ступенька: 0 ниже edge0, 1 выше edge1. */
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0 || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
+
 const FOAM_BIAS: Record<WavePresetName, number> = { calm: 0.88, choppy: 0.9, storm: 0.92 };
 const FOAM_SCALE = 10;
 const DETAIL_STRENGTH = 0.12;
@@ -159,26 +177,132 @@ vec2 detailSlope(vec2 p, float t) {
   return s;
 }
 `;
+// --- небо ---
+// Один шейдер на два прохода: тот же skyAt считается для купола неба
+// и для френелевского отражения воды, поэтому отражение неба всегда совпадает
+// с тем, что видно наверху, и солнце не может «отражаться» сквозь остров.
 const SKY_GLSL = `
 ${NOISE_GLSL}
 uniform vec3 zenithColor;
 uniform vec3 horizonColor;
 uniform vec3 sunColor;
 uniform vec3 sunTo;
+uniform vec3 moonTo;
 uniform float cloudCover;
 uniform float nightMix;
 uniform float sunDisk;
 uniform float sunIntensity;
+uniform float sunAbove;
+uniform float moonAbove;
+uniform float moonIllumination;
+uniform float moonDisk;
+uniform float moonIntensity;
+uniform float dayAmount;
+
+/**
+ * Млечный Путь: очень слабая полоса шума поперёк неба.
+ * Даёт ночному небу объём, но не спорит со звёздами.
+ */
+float milkyWay(vec3 d) {
+  vec3 axis = normalize(vec3(0.45, 0.25, 0.86));
+  float band = 1.0 - abs(dot(d, axis));
+  float core = smoothstep(0.16, 0.0, band);
+  if (core <= 0.0) return 0.0;
+  float clouds = fbm(d.xz * 3.4 + d.y * 1.7);
+  return core * (0.35 + 0.65 * clouds);
+}
+
+/**
+ * Звёзды: решётка из кубиков направления, в каждом кубике точка со своим сдвигом.
+ * Мерцание медленное, у горизонта гаснут — иначе небо выглядит плоским экраном.
+ */
+vec3 starField(vec3 d, float t) {
+  vec3 sp = d * 120.0;
+  vec3 cell = floor(sp);
+  vec3 f = fract(sp);
+  float h = ocHash3(cell);
+
+  // Звезда в ячейке: точка со случайным сдвигом внутри клетки.
+  vec3 c = vec3(ocHash3(cell + 7.1), ocHash3(cell + 3.7), ocHash3(cell + 11.3));
+  float dist = length(f - c);
+  // Радиус должен быть больше пикселя, иначе звезда попадает между сэмплами
+  // и пропадает совсем — так и было при 0.09.
+  float star = step(0.88, h) * smoothstep(0.30, 0.0, dist);
+
+  // Яркость: редкие звёзды заметно ярче, большинство — тусклые точки.
+  float bright = mix(0.35, 1.0, pow(ocHash3(cell + 19.7), 2.0));
+  float twinkle = 0.7 + 0.3 * sin(t * 1.4 + h * 40.0);
+
+  // У горизонта гасим: там воздух плотный.
+  float fade = smoothstep(0.015, 0.18, d.y);
+
+  // Крупные голубоватые, мелкие белые.
+  vec3 tint = mix(vec3(1.0), vec3(0.76, 0.85, 1.0), step(0.985, h));
+  return tint * star * bright * twinkle * fade * 1.6;
+}
+
+/**
+ * Диск луны с фазой.
+ *
+ * Освещённость считается геометрически: в плоскости экрана берём нормаль
+ * точки диска и сравниваем с направлением на свет. Получается серп любой
+ * толщины без отдельной геометрии. Кратерность — мелкий шум, чтобы диск
+ * не выглядел наклейкой.
+ */
+vec3 moonDiskColor(vec3 d, float ang) {
+  float disk = smoothstep(moonDisk, moonDisk * 0.88, ang);
+  if (disk <= 0.0) return vec3(0.0);
+
+  // Собственный базис диска в плоскости неба.
+  vec3 up = abs(moonTo.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+  vec3 right = normalize(cross(up, moonTo));
+  vec3 top = cross(moonTo, right);
+
+  vec2 local = vec2(dot(d, right), dot(d, top)) / max(moonDisk, 1e-4);
+  float r = length(local);
+
+  // Нормаль к сфере в этой точке диска.
+  vec3 normal = normalize(right * local.x + top * local.y + moonTo * sqrt(max(0.0, 1.0 - r * r)));
+
+  // Направление на солнце: от луны к солнцу.
+  vec3 toSun = normalize(sunTo);
+  // Освещённая доля: от полной (1) до нуля.
+  float lit = dot(normal, toSun) * 0.5 + 0.5;
+  // Сжимаем к краям, чтобы терминатор был мягкий, но серп читался.
+  float shade = smoothstep(0.42, 0.62, lit + (moonIllumination - 0.5) * 1.35);
+
+  // Кратеры: медленный шум, чуть темнее основа.
+  float craters = 0.86 + 0.14 * fbm(local * 3.1 + 11.0);
+  vec3 surface = vec3(0.93, 0.94, 0.88) * craters;
+
+  // Потемнение к краю диска — луна выглядит шаром, а не кругом.
+  float limb = 0.72 + 0.28 * sqrt(max(0.0, 1.0 - r * r));
+  vec3 full = surface * limb;
+
+  // В новолуние видна тёмная сторона — едва-едва, как пепельный свет.
+  vec3 dark = vec3(0.05, 0.06, 0.09);
+  return mix(dark, full, shade) * disk;
+}
 
 vec3 skyAt(vec3 d) {
   float y = clamp(d.y, 0.0, 1.0);
+  vec3 dir = normalize(d);
+
+  // --- дневное небо: цвет зависит от высоты солнца, а не от пресета
   vec3 sky = mix(horizonColor, zenithColor, pow(y, 0.4));
 
-  vec3 dir = normalize(d);
-  float ang = acos(clamp(dot(dir, sunTo), -1.0, 1.0));
+  // Свечение вокруг солнца на небе: чем ниже солнце, тем оно теплее и шире.
+  float sunProx = max(dot(dir, sunTo), 0.0);
+  float lowSun = 1.0 - smoothstep(0.0, 0.45, sunTo.y);
+  vec3 glowColor = mix(sunColor, vec3(1.0, 0.52, 0.26), lowSun * 0.55);
+  float halo = pow(sunProx, 8.0) * (0.18 + 0.5 * lowSun) * sunAbove;
+  sky += glowColor * halo;
 
-  // Порядок важен: сначала небо и облака, солнце — последним, поверх них.
-  // Иначе облака затирают диск, и он выглядит бледным пятном даже на максимуме яркости.
+  // У горизонта на закате — полоса оранжевого, даже в стороне от солнца.
+  float horizonBand = smoothstep(0.45, 0.0, y) * lowSun * sunAbove;
+  sky += vec3(1.0, 0.45, 0.2) * horizonBand * 0.22;
+
+  // --- облака
   float dens = 0.0;
   if (cloudCover > 0.0 && d.y > 0.01) {
     vec2 uv = d.xz / (d.y + 0.12) * 0.9 + vec2(time * 0.012, time * 0.006);
@@ -186,32 +310,69 @@ vec3 skyAt(vec3 d) {
   }
 
   if (dens > 0.0) {
-    vec3 cloudCol = mix(sky, vec3(1.0), 0.62) * mix(vec3(1.0), sunColor, 0.22);
+    // Освещённая сторона облака смотрит на солнце.
+    vec3 lit = mix(vec3(0.72), vec3(1.0), dayAmount);
+    vec3 cloudCol = mix(sky, lit, 0.58) * mix(vec3(1.0), sunColor, 0.2);
+
+    // Закатный подсвет снизу: облака красятся оранжевым тем сильнее,
+    // чем ближе к солнцу и чем ниже оно само.
+    float towardSun = pow(sunProx, 3.0);
+    float underlit = lowSun * sunAbove * towardSun;
+    cloudCol += vec3(1.0, 0.46, 0.2) * underlit * 0.85 * dens;
+
+    // Ночью облака тёмные, иначе они светятся как днём.
+    cloudCol = mix(cloudCol, vec3(0.045, 0.055, 0.08), nightMix * 0.9);
+
     sky = mix(sky, cloudCol, dens * 0.9);
   }
 
-  // Диск солнца: плотное ядро и короткий мягкий край.
-  float disk = smoothstep(sunDisk, sunDisk * 0.72, ang);
-  float halo = pow(max(dot(dir, sunTo), 0.0), 8.0) * 0.18;
-  // Облака ослабляют свет, но не гасят его: сквозь плотные тучи солнце всё равно видно.
-  float through = 1.0 - dens * 0.30;
-
-  sky += sunColor * (disk * sunIntensity + halo) * through;
+  // --- ночное небо
   if (nightMix > 0.0) {
-    vec3 nightSky = mix(vec3(0.012, 0.02, 0.05), vec3(0.03, 0.05, 0.1), clamp(y, 0.0, 1.0));
-    vec3 sp = normalize(d) * 90.0;
-    vec3 cell = floor(sp);
-    vec3 f = fract(sp);
-    float h = ocHash3(cell);
-    vec3 c = vec3(ocHash3(cell + 7.1), ocHash3(cell + 3.7), ocHash3(cell + 11.3));
-    float star = step(0.97, h) * smoothstep(0.09, 0.0, length(f - c));
-    star *= (0.75 + 0.25 * sin(time * 2.0 + h * 40.0)) * smoothstep(0.03, 0.2, d.y);
-    nightSky += vec3(0.85, 0.9, 1.0) * star;
+    // Ночь не чёрная: глубокий синий с градиентом к горизонту посветлее.
+    vec3 nightSky = mix(vec3(0.055, 0.075, 0.14), vec3(0.02, 0.03, 0.07), pow(y, 0.6));
+
+    vec3 stars = starField(dir, time);
+    // Млечный Путь почти невидим, включается только в полной темноте.
+    float mw = milkyWay(dir) * smoothstep(0.55, 1.0, nightMix) * (1.0 - moonIllumination * 0.75 * moonAbove);
+    nightSky += vec3(0.30, 0.34, 0.46) * mw * 0.09;
+    nightSky += stars;
+
     sky = mix(sky, nightSky, nightMix);
   }
+
+  // --- луна: только над горизонтом, иначе она «просвечивала» бы сквозь воду
+  if (moonAbove > 0.0) {
+    float moonAng = acos(clamp(dot(dir, moonTo), -1.0, 1.0));
+    float moonFalloff = smoothstep(0.0, 0.06, dir.y);
+    if (moonFalloff > 0.0) {
+      vec3 diskColor = moonDiskColor(dir, moonAng);
+      // Свечение вокруг луны: у полной шире и ярче.
+      float corona = pow(max(dot(dir, moonTo), 0.0), 30.0) * (0.12 + 1.1 * moonIllumination);
+      // Ночью луна светит в полную силу, днём почти не видна.
+      float through = (1.0 - dens * 0.75) * mix(0.12, 1.0, nightMix);
+      // Диск держим близко к белому: на фоне тёмного неба он должен читаться
+      // сразу, а не выглядеть серым пятном.
+      vec3 diskLit = diskColor * moonIntensity * 2.2;
+      sky += (diskLit + vec3(0.6, 0.68, 0.95) * corona) * through * moonFalloff * moonAbove;
+    }
+  }
+
+  // --- солнце: только над горизонтом.
+  // Раньше диск рисовался всегда, поэтому после заката солнце продолжало
+  // висеть в небе и отражаться в воде. Теперь при заходе за горизонт оно гаснет.
+  if (sunAbove > 0.0) {
+    float ang = acos(clamp(dot(dir, sunTo), -1.0, 1.0));
+    float disk = smoothstep(sunDisk, sunDisk * 0.72, ang);
+    // У горизонта диск должен уйти за кромку воды, а не обрезаться резко.
+    float edge = smoothstep(0.0, 0.035, dir.y);
+    float through = 1.0 - dens * 0.30;
+    sky += sunColor * disk * sunIntensity * through * edge * sunAbove;
+  }
+
   return sky;
 }
 `;
+
 
 
 function islandGlsl(spec: IslandSpec, islandHalf: number, soft: boolean): string {
@@ -575,33 +736,101 @@ export function buildWater(
   sky.isPickable = false;
   const skyMaterial = new ShaderMaterial("skyMat", scene, { vertex: "buhtaSky", fragment: "buhtaSky" }, {
     attributes: ["position"],
-    uniforms: ["worldViewProjection", "zenithColor", "horizonColor", "sunColor", "sunTo", "cloudCover", "nightMix", "sunDisk", "sunIntensity", "time"],
+    uniforms: [
+      "worldViewProjection",
+      "zenithColor",
+      "horizonColor",
+      "sunColor",
+      "sunTo",
+      "moonTo",
+      "cloudCover",
+      "nightMix",
+      "sunDisk",
+      "sunIntensity",
+      "sunAbove",
+      "moonAbove",
+      "moonIllumination",
+      "moonDisk",
+      "moonIntensity",
+      "dayAmount",
+      "time",
+    ],
   });
   skyMaterial.backFaceCulling = false;
   sky.material = skyMaterial;
 
   const applySun = (mat: ShaderMaterial) => {
     const sun = sunNow();
+    const moon = moonAt(skyOpts.worldHours ?? skyOpts.hours);
+
     mat.setVector3("sunTo", new Vector3(sun.to[0], sun.to[1], sun.to[2]));
     mat.setColor3("sunColor", new Color3(sun.color[0], sun.color[1], sun.color[2]));
     mat.setFloat("cloudCover", skyOpts.cloud === "shader" ? COVER_VALUE[skyOpts.cover] : 0);
-    mat.setFloat("nightMix", sunNow().nightMix);
+    mat.setFloat("nightMix", sun.nightMix);
     mat.setFloat("cloudShadow", skyOpts.cloudShadow && skyOpts.cloud === "shader" ? 1 : 0);
     mat.setFloat("sunDisk", skyOpts.sunDisk);
     mat.setFloat("sunIntensity", skyOpts.sunIntensity);
+
+    // Плавное появление и исчезновение светил у кромки горизонта.
+    // Без этого диск гаснет рывком ровно в момент захода.
+    mat.setFloat("sunAbove", smoothstep(-0.02, 0.02, sun.elevation));
+    mat.setFloat("dayAmount", 1 - sun.nightMix);
+
+    mat.setVector3("moonTo", new Vector3(moon.to[0], moon.to[1], moon.to[2]));
+    mat.setFloat("moonAbove", smoothstep(-0.02, 0.03, moon.elevation));
+    mat.setFloat("moonIllumination", moon.illumination);
+    mat.setFloat("moonDisk", skyOpts.moonDisk);
+    // Полная луна светит ярче тонкого серпа: иначе её не видно совсем.
+    mat.setFloat("moonIntensity", skyOpts.moonIntensity * (0.45 + 0.55 * moon.illumination));
   };
 
   const applySky = () => {
+    applySkyColors();
     applySun(skyMaterial);
     skyMaterial.setFloat("time", timeSeconds);
     if (material) applySun(material);
   };
 
-  const setSkyColors = (name: ColorPresetName) => {
-    const c = COLOR_PRESETS[name];
-    skyMaterial.setColor3("zenithColor", new Color3(...c.zenith));
-    skyMaterial.setColor3("horizonColor", new Color3(...c.horizon));
-    scene.clearColor = new Color3(...c.horizon).toColor4();
+  /**
+   * Цвета неба. Пресет задаёт базовый день, но у горизонта небо красится
+   * по высоте солнца: на закате полоса у воды оранжевая, ночью синяя.
+   * Раньше цвет был фиксирован, и закат оставался голубым.
+   */
+  const applySkyColors = () => {
+    const c = COLOR_PRESETS[colorName];
+    const sun = sunNow();
+
+    const dayHorizon: [number, number, number] = [c.horizon[0], c.horizon[1], c.horizon[2]];
+    const dayZenith: [number, number, number] = [c.zenith[0], c.zenith[1], c.zenith[2]];
+
+    // Насколько солнце низко: 1 — у самой воды, 0 — высоко.
+    const low = 1 - smoothstep(0.0, 0.5, sun.elevation);
+    // Насколько низко уже совсем: закатное усиление у кромки.
+    const veryLow = 1 - smoothstep(0.0, 0.18, sun.elevation);
+
+    const warmHorizon: [number, number, number] = [1.0, 0.52, 0.28];
+    const warmZenith: [number, number, number] = [0.42, 0.46, 0.66];
+    const nightHorizon: [number, number, number] = [0.06, 0.09, 0.17];
+    const nightZenith: [number, number, number] = [0.015, 0.025, 0.06];
+
+    const mix3 = (
+      a: [number, number, number],
+      b: [number, number, number],
+      t: number,
+    ): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+    let horizon = mix3(dayHorizon, warmHorizon, low * 0.72 * (1 - sun.nightMix * 0.35));
+    horizon = mix3(horizon, warmHorizon, veryLow * 0.32 * (1 - sun.nightMix));
+    horizon = mix3(horizon, nightHorizon, sun.nightMix);
+
+    let zenith = mix3(dayZenith, warmZenith, low * 0.4 * (1 - sun.nightMix));
+    zenith = mix3(zenith, nightZenith, sun.nightMix);
+
+    skyMaterial.setColor3("zenithColor", new Color3(...zenith));
+    skyMaterial.setColor3("horizonColor", new Color3(...horizon));
+    // Фон сцены за пределами купола — тот же горизонт, иначе видна кромка.
+    scene.clearColor = new Color3(...horizon).toColor4();
+    return horizon;
   };
 
   const rebuild = () => {
@@ -669,7 +898,7 @@ export function buildWater(
 
   rebuild();
   applySky();
-  setSkyColors(colorName);
+  applySkyColors();
 
   return {
     update(t, cameraPosition) {
@@ -682,7 +911,7 @@ export function buildWater(
     setColorPreset(name) {
       colorName = name;
       if (material) applyColors(material, COLOR_PRESETS[name]);
-      setSkyColors(name);
+      applySkyColors();
     },
     setWavePreset(name) {
       waveName = name;

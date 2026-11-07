@@ -36,6 +36,7 @@ import {
   passwordStrength,
 } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
+import { debugPanelWanted, mountDebugPanel, type DebugPanel } from "./debugPanel";
 import { LOGIN_LOOK, applyLook } from "./sceneDefaults";
 import "./app.css";
 
@@ -52,6 +53,8 @@ const overlay = document.getElementById("overlay") as HTMLDivElement;
 const canvas = document.getElementById("app") as HTMLCanvasElement;
 const fade = document.getElementById("fade") as HTMLDivElement;
 const scrim = document.getElementById("scrim") as HTMLDivElement;
+
+let debugPanel: DebugPanel | null = null;
 
 const MESSAGES: Record<string, string> = {
   invalid_credentials: "Неверная почта или пароль",
@@ -931,6 +934,12 @@ function showIsland(islandId: string): void {
   };
   scene.onTimeChanged = paintClock;
   paintClock(scene.hours);
+
+  // Отладочная панель слева. По умолчанию спрятана, включается клавишей «\»
+  // или адресом ?debug=1. Ради неё и держим отдельное состояние в сцене.
+  debugPanel?.destroy();
+  debugPanel = mountDebugPanel(scene);
+  if (debugPanelWanted()) debugPanel.show();
   // В игре часы идут. На экране входа стоят.
   scene.setClockRunning(true);
 

@@ -31,7 +31,7 @@ import {
   type WaterHandle,
 } from "../core/waterSurface";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
-import { advanceHours, sunAt } from "@buhta/shared/gametime";
+import { advanceClock, lunarDaysUntil, moonAt, sunAt } from "@buhta/shared/gametime";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
@@ -79,6 +79,8 @@ export class PreviewScene {
   private hemi!: HemisphericLight;
   /** Игровые часы: 0–24. Идут только внутри игры, на экране входа стоят. */
   private gameHours = 12;
+  /** Номер игрового дня с начала мира. По нему считается фаза луны. */
+  private gameDays = 0;
   private clockOn = false;
   private lastTick = 0;
   /** Множитель для проверки цикла: 60 — сутки за 4 минуты. */
@@ -693,10 +695,54 @@ export class PreviewScene {
     return this.gameHours;
   }
 
+  /** Номер игрового дня с начала мира. */
+  get days(): number {
+    return this.gameDays;
+  }
+
+  /** Часы с начала мира: нужны для фазы луны. */
+  get worldHours(): number {
+    return this.gameDays * 24 + this.gameHours;
+  }
+
+  /** Сколько игровых дней до ближайшего полнолуния. */
+  get daysUntilFullMoon(): number {
+    return lunarDaysUntil(this.worldHours);
+  }
+
   /** Поставить время вручную. Цикл при этом не запускается. */
   setHours(hours: number): void {
-    this.gameHours = hours;
+    this.gameHours = ((hours % 24) + 24) % 24;
     this.applyTimeOfDay();
+    this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
+    this.applySeabedHorizon();
+  }
+
+  /** Перейти на конкретный игровой день. Нужно для проверки фаз луны. */
+  setDays(days: number): void {
+    this.gameDays = Math.max(0, Math.floor(days));
+    this.setHours(this.gameHours);
+    this.onTimeChanged?.(this.gameHours, this.gameDays);
+  }
+
+  /** Сдвинуть время вперёд на игровые часы — для отладочной панели. */
+  jumpHours(delta: number): void {
+    const advanced = advanceClock(this.gameHours, this.gameDays, delta * 3600 * 1000);
+    this.gameHours = advanced.hours;
+    this.gameDays = advanced.days;
+    this.applyTimeOfDay();
+    this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
+    this.applySeabedHorizon();
+    this.onTimeChanged?.(this.gameHours, this.gameDays);
+  }
+
+  /** Включить циклический ход времени с заданной скоростью. */
+  setClockSpeed(speed: number): void {
+    this.timeSpeed = speed;
+  }
+
+  get clockSpeed(): number {
+    return this.timeSpeed;
   }
 
   /** Запустить или остановить ход времени. На экране входа часы стоят. */
@@ -728,17 +774,24 @@ export class PreviewScene {
     this.lastTick = now;
     if (!this.clockOn) return;
 
-    const before = this.sunAtHours(this.gameHours).nightMix;
-    this.gameHours = advanceHours(this.gameHours, delta, this.timeSpeed);
-    const after = this.sunAtHours(this.gameHours).nightMix;
+    const beforeSun = this.sunAtHours(this.gameHours);
+    const advanced = advanceClock(this.gameHours, this.gameDays, delta, this.timeSpeed);
+    this.gameHours = advanced.hours;
+    this.gameDays = advanced.days;
+    const afterSun = this.sunAtHours(this.gameHours);
 
-    this.applyTimeOfDay();
-    this.onTimeChanged?.(this.gameHours);
-    // Небо и вода перекрашиваются не каждый кадр, а когда ночь заметно сдвинулась.
-    if (Math.abs(after - before) > 0.002) {
-      this.water?.setSky({ hours: this.gameHours });
+    // Небо и вода перекрашиваются не каждый кадр, а когда свет заметно сдвинулся.
+    // Сравниваем не только ночь: закат меняется и днём, по высоте солнца.
+    const moved =
+      Math.abs(afterSun.nightMix - beforeSun.nightMix) > 0.002 ||
+      Math.abs(afterSun.elevation - beforeSun.elevation) > 0.0015;
+
+    if (moved) {
+      this.applyTimeOfDay();
+      this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
       this.applySeabedHorizon();
     }
+    this.onTimeChanged?.(this.gameHours, this.gameDays);
   }
 
   private sunAtHours(h: number) {
@@ -748,23 +801,44 @@ export class PreviewScene {
   /** Свет солнца и подсветка неба по текущему времени. */
   private applyTimeOfDay(): void {
     const sun = sunAt(this.gameHours);
+    const moon = moonAt(this.worldHours);
     const above = Math.max(0, sun.elevation);
+    const n = sun.nightMix;
 
-    // Направление света — от солнца к сцене.
-    this.sun.direction = new Vector3(-sun.to[0], -Math.max(sun.to[1], 0.12), -sun.to[2]).normalize();
-    this.sun.intensity = 1.2 * (1 - sun.nightMix) * (0.25 + 0.75 * above);
-    this.sun.diffuse = new Color3(sun.color[0], sun.color[1], sun.color[2]);
+    // Днём светит солнце, ночью — луна. Источник один: два направленных
+    // света дали бы двойные тени и спор о том, кто главный.
+    const sunUp = sun.elevation > 0;
+    const main = sunUp ? sun : moon;
+    const mainAbove = Math.max(0, main.to[1]);
 
-    // Ночью остров видно: слабый холодный свет неба.
-    this.hemi.intensity = 0.6 * (1 - sun.nightMix) + 0.16 * sun.nightMix;
-    this.hemi.groundColor = new Color3(0.3, 0.5, 0.56).scale(1 - sun.nightMix * 0.72);
+    this.sun.direction = new Vector3(-main.to[0], -Math.max(main.to[1], 0.12), -main.to[2]).normalize();
 
-    // При низком солнце тени мягче и светлее.
-    this.shadows.darkness = 0.42 + 0.3 * sun.nightMix;
+    if (sunUp) {
+      this.sun.intensity = 1.2 * (1 - n) * (0.25 + 0.75 * above);
+      this.sun.diffuse = new Color3(sun.color[0], sun.color[1], sun.color[2]);
+      this.sun.specular = new Color3(sun.color[0], sun.color[1], sun.color[2]);
+    } else {
+      // Лунный свет холодный и слабый: остров читается объёмно, но явно ночь.
+      const moonPower = 0.22 + 0.34 * moon.illumination;
+      this.sun.intensity = moonPower * n * (0.2 + 0.8 * mainAbove) * (moon.elevation > 0 ? 1 : 0);
+      this.sun.diffuse = new Color3(0.55, 0.65, 0.9);
+      this.sun.specular = new Color3(0.5, 0.6, 0.85);
+    }
+
+    // Небо ночью не чёрное: подсветка держится на уровне, при котором
+    // видны постройки и рельеф. Раньше было 0.16 — остров превращался в силуэт.
+    // Замер: при 0.3 остров в полночь давал 25 против 115 днём — читался как
+    // чёрное пятно. 0.42 поднимает до различимого рельефа, оставаясь ночью.
+    this.hemi.intensity = 0.6 * (1 - n) + 0.42 * n;
+    // Земля ночью не гаснет в ноль: иначе нижние грани построек пропадают.
+    this.hemi.groundColor = new Color3(0.3, 0.5, 0.56).scale(1 - n * 0.5);
+
+    // Ночью тени мягче: тёмные тени поверх тёмной сцены дают кашу.
+    this.shadows.darkness = 0.42 - 0.16 * n;
   }
 
   /** Подписка на смену времени: интерфейс показывает часы. */
-  onTimeChanged: ((hours: number) => void) | null = null;
+  onTimeChanged: ((hours: number, days: number) => void) | null = null;
 
   /** Значения камеры для панели настройки: их подбирают на глаз и присылают обратно. */
   get cameraState() {

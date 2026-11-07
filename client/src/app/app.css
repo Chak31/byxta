@@ -1577,3 +1577,162 @@ input[type="text"]:focus {
     min-width: 62px;
   }
 }
+
+/* --- отладочная панель (слева, только в игре) --- */
+
+.debug {
+  position: fixed;
+  left: 14px;
+  top: 66px;
+  bottom: 14px;
+  width: 252px;
+  padding: 10px 12px 14px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(9, 26, 41, 0.96), rgba(6, 18, 30, 0.98));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  z-index: 30;
+}
+
+.debug[hidden] {
+  display: none;
+}
+
+.debug__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.debug__title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.debug__hide {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.debug__hide:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.debug__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.debug__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.debug__clock {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.debug__meta,
+.debug__note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.debug__range {
+  width: 100%;
+  margin: 2px 0;
+  accent-color: #4fc0d6;
+}
+
+.debug__marks,
+.debug__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.debug__marks button,
+.debug__row button {
+  padding: 5px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.debug__marks button:hover,
+.debug__row button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.debug__row button.is-on {
+  color: #06202c;
+  background: linear-gradient(180deg, #8fe3f1, #4fc0d6);
+}
+
+.debug__slider {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.debug__slider input {
+  width: 100%;
+  accent-color: #4fc0d6;
+}
+
+.debug__check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.debug__check input {
+  accent-color: #4fc0d6;
+}
+
+@media (max-width: 900px) {
+  .debug {
+    display: none;
+  }
+}
