@@ -277,28 +277,6 @@ export class PreviewScene {
     this.water?.setSkyTint(on);
   }
 
-  /** Как гаснет диск солнца у горизонта: 0-3, см. applySun в waterSurface. */
-  setSunFadeMode(mode: number) {
-    this.water?.setSunFadeMode(mode);
-  }
-
-  /** Насколько далеко от острова вода остаётся водой. */
-  setFogMode(mode: number) {
-    this.water?.setFogMode(mode);
-  }
-
-  /** Ослабить отражение неба на воде: 1 — как было, 0 — только цвет воды. */
-  setFresnelScale(v: number) {
-    this.water?.setFresnelScale(v);
-  }
-
-  /** Радиус купола неба: чем больше, тем дальше видна вода. */
-  setSkyRadius(r: number) {
-    this.water?.setSkyRadius(r);
-    // Купол больше не подрезает глубину — дальность камеры должна его покрыть.
-    this.camera.maxZ = Math.max(this.camera.maxZ, r * 1.5);
-  }
-
   /**
    * Кадр. «Низкий» опускает взгляд ниже: линия горизонта уходит за верхний
    * край, и край воды не виден вообще, каким бы ни был радиус.

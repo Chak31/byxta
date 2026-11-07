@@ -18,7 +18,7 @@ import {
   sunAt,
 } from "@buhta/shared/gametime";
 import type { PreviewScene } from "../scene/previewScene";
-import { RADIUS_CHOICES, type CoverMode, type ColorPresetName } from "../core/waterSurface";
+import type { CoverMode, ColorPresetName } from "../core/waterSurface";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
 
 const STORAGE_KEY = "buhta.debugPanel";
@@ -61,51 +61,6 @@ const COVER_NAMES: Record<CoverMode, string> = {
   dense: "плотные",
 };
 
-/** Подписи: какая доля радиуса остаётся чистой водой. */
-const FOG_SPAN_TEXT: Record<number, string> = {
-  0: "чистая вода до 50% радиуса",
-  1: "чистая вода до 65%",
-  2: "чистая вода до 75%",
-  3: "чистая вода до 85%, туман почти не виден",
-  4: "чистая вода до 35% — для сравнения",
-};
-
-const SKY_RADIUS_MODES: Array<[number, string]> = [
-  [500, "500"],
-  [5000, "5000"],
-  [20000, "20000"],
-];
-
-const REFLECT_MODES: Array<[number, string]> = [
-  [1, "как было"],
-  [0.5, "слабее"],
-  [0.25, "ещё слабее"],
-  [0, "без отражения"],
-];
-
-const FOG_MODE_NAMES: Array<[number, string]> = [
-  [0, "как было"],
-  [1, "дальше"],
-  [2, "ещё дальше"],
-  [3, "без тумана"],
-  [4, "ближе"],
-];
-
-const SUN_FADE_NAMES: Array<[number, string]> = [
-  [0, "как было"],
-  [1, "мягко внизу"],
-  [2, "срез по воде"],
-  [3, "срез + мягко"],
-  [4, "без гашения"],
-];
-
-const RADIUS_NAMES: Record<number, string> = {
-  2500: "2.5к",
-  8000: "8к",
-  12000: "12к",
-  20000: "20к",
-};
-
 const COLOR_NAMES: Record<ColorPresetName, string> = {
   reference: "обычный",
   deepBlue: "глубокий синий",
@@ -137,36 +92,6 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
         <span class="debug__title">Отладка</span>
         <button type="button" class="debug__hide" data-act="hide" title="Свернуть (&#92;)">×</button>
       </header>
-
-      <section class="debug__group">
-        <span class="debug__label">Купол неба</span>
-        <div class="debug__row" data-seg="skyradius">
-          ${SKY_RADIUS_MODES.map(([v, name]) => `<button type="button" data-skyradius="${v}">${name}</button>`).join("")}
-        </div>
-        <div class="debug__note">
-          небо — сфера вокруг камеры: всё, что дальше неё, закрыто небом.
-          500 — вода обрывается на 500, 20000 — доходит до горизонта
-        </div>
-      </section>
-
-      <section class="debug__group">
-        <span class="debug__label">Отражение на воде</span>
-        <div class="debug__row" data-seg="reflect">
-          ${REFLECT_MODES.map(([v, name]) => `<button type="button" data-reflect="${v}">${name}</button>`).join("")}
-        </div>
-        <div class="debug__note">
-          дальняя вода видна вдоль поверхности и отражает небо почти целиком —
-          собственный цвет пропадает. Ослабление отражения возвращает цвет
-        </div>
-      </section>
-
-      <section class="debug__group">
-        <span class="debug__label">Дальность воды</span>
-        <div class="debug__row" data-seg="fogmode">
-          ${FOG_MODE_NAMES.map(([v, name]) => `<button type="button" data-fogmode="${v}">${name}</button>`).join("")}
-        </div>
-        <div class="debug__note" id="dbgFog">${FOG_SPAN_TEXT[current.fogMode] ?? ""}</div>
-      </section>
 
       <section class="debug__group">
         <div class="debug__clock" id="dbgClock">${timeLabel(scene.hours)}</div>
@@ -240,36 +165,6 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       </section>
 
       <section class="debug__group">
-        <span class="debug__label">Горизонт воды</span>
-        <div class="debug__row" data-seg="radius">
-          ${RADIUS_CHOICES.map((r) => `<button type="button" data-radius="${r}">${RADIUS_NAMES[r]}</button>`).join("")}
-        </div>
-        <div class="debug__row" data-seg="tint">
-          <button type="button" data-tint="off">цвет пресета</button>
-          <button type="button" data-tint="on">цвет неба</button>
-        </div>
-        <div class="debug__row" data-seg="frame">
-          <button type="button" data-frame="normal">кадр обычный</button>
-          <button type="button" data-frame="low">кадр низкий</button>
-        </div>
-        <div class="debug__note">
-          радиус 2.5к/8к/12к/20к · «цвет неба» убирает стык на закате ·
-          «кадр низкий» прячет горизонт
-        </div>
-      </section>
-
-      <section class="debug__group">
-        <span class="debug__label">Гашение солнца</span>
-        <div class="debug__row" data-seg="sunfade">
-          ${SUN_FADE_NAMES.map(([v, name]) => `<button type="button" data-sunfade="${v}">${name}</button>`).join("")}
-        </div>
-        <div class="debug__note">
-          «как было» — гаснет высоко, полосой через диск · «мягко внизу» — диск целый, тускнеет у воды ·
-          «срез по воде» — диск срезает горизонт · «срез + мягко» — то же с потускнением
-        </div>
-      </section>
-
-      <section class="debug__group">
         <span class="debug__label">Свет</span>
         <label class="debug__slider">Яркость солнца
           <input type="range" id="dbgSun" min="4" max="40" step="0.5" value="26">
@@ -299,13 +194,6 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     mark("color", "color", current.color);
     mark("spectrum", "spectrum", String(current.spectrum));
     mark("speed", "speed", String(scene.clockSpeed));
-    mark("radius", "radius", String(current.radius));
-    mark("sunfade", "sunfade", String(current.sunFade));
-    mark("fogmode", "fogmode", String(current.fogMode));
-    mark("reflect", "reflect", String(current.reflect));
-    mark("skyradius", "skyradius", String(current.skyRadius));
-    mark("tint", "tint", current.tint);
-    mark("frame", "frame", current.frame);
   };
 
   // Значения, которые живут в панели, а не в сцене: их не прочитать обратно.
@@ -314,14 +202,7 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     cover: "dense" as CoverMode,
     color: "deepBlue" as ColorPresetName,
     spectrum: 40 as SpectrumSize,
-    radius: 12000,
-    tint: "off" as "on" | "off",
-    frame: "normal" as "normal" | "low",
-    sunFade: 0,
-    fogMode: 0,
-    reflect: 1,
-    skyRadius: 500,
-  };
+                              };
 
   const repaint = () => {
     const clock = panel.querySelector<HTMLElement>("#dbgClock");
@@ -413,64 +294,6 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       b.onclick = () => {
         current.spectrum = Number(b.dataset.spectrum) as SpectrumSize;
         scene.setSpectrumSize(current.spectrum);
-        syncSegments();
-      };
-    });
-
-    panel.querySelectorAll<HTMLButtonElement>("[data-skyradius]").forEach((b) => {
-      b.onclick = () => {
-        current.skyRadius = Number(b.dataset.skyradius);
-        scene.setSkyRadius(current.skyRadius);
-        syncSegments();
-      };
-    });
-
-    panel.querySelectorAll<HTMLButtonElement>("[data-reflect]").forEach((b) => {
-      b.onclick = () => {
-        current.reflect = Number(b.dataset.reflect);
-        scene.setFresnelScale(current.reflect);
-        syncSegments();
-      };
-    });
-
-    panel.querySelectorAll<HTMLButtonElement>("[data-fogmode]").forEach((b) => {
-      b.onclick = () => {
-        current.fogMode = Number(b.dataset.fogmode);
-        scene.setFogMode(current.fogMode);
-        syncSegments();
-        const note = panel.querySelector<HTMLElement>("#dbgFog");
-        if (note) note.textContent = FOG_SPAN_TEXT[current.fogMode] ?? "";
-      };
-    });
-
-    panel.querySelectorAll<HTMLButtonElement>("[data-sunfade]").forEach((b) => {
-      b.onclick = () => {
-        current.sunFade = Number(b.dataset.sunfade);
-        scene.setSunFadeMode(current.sunFade);
-        syncSegments();
-      };
-    });
-
-    panel.querySelectorAll<HTMLButtonElement>("[data-radius]").forEach((b) => {
-      b.onclick = () => {
-        current.radius = Number(b.dataset.radius);
-        scene.setWaterRadius(current.radius);
-        syncSegments();
-      };
-    });
-
-    panel.querySelectorAll<HTMLButtonElement>("[data-tint]").forEach((b) => {
-      b.onclick = () => {
-        current.tint = b.dataset.tint === "on" ? "on" : "off";
-        scene.setWaterSkyTint(current.tint === "on");
-        syncSegments();
-      };
-    });
-
-    panel.querySelectorAll<HTMLButtonElement>("[data-frame]").forEach((b) => {
-      b.onclick = () => {
-        current.frame = b.dataset.frame === "low" ? "low" : "normal";
-        scene.setFrameMode(current.frame);
         syncSegments();
       };
     });

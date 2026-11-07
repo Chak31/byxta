@@ -15,18 +15,15 @@ const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
 /** Радиус воды. Меняется из отладочной панели, поэтому не const. */
 export let POLAR_RADIUS = 12000;
-/** Варианты радиуса для панели. */
-export const RADIUS_CHOICES = [2500, 8000, 12000, 20000];
 const POLAR_SEGMENTS = 512;
 /**
  * Радиус купола неба. Купол — сфера вокруг камеры, и всё, что дальше него,
  * оказывается ЗА куполом: небо закрывает дальнюю воду. При 500 вода
  * обрывалась на 500 единицах, хотя сетка уходит на 12000 — отсюда «край
  * воды», который не двигался ни от радиуса, ни от тумана.
+ * 20000 с запасом покрывает радиус воды (12000): вода доходит до горизонта.
  */
-let skyRadius = 500;
-/** Варианты радиуса купола для панели. */
-export const SKY_RADIUS_CHOICES = [500, 5000, 20000];
+const SKY_RADIUS = 20000;
 
 export type ShoreMode = "analytic" | "depth";
 export type TransparencyMode = "none" | "fresnel" | "depth";
@@ -91,19 +88,9 @@ export const DEFAULT_VARIANTS: WaterVariants = {
   spot: "soft",
 };
 
-/**
- * Где начинается и кончается туман, как доли радиуса воды.
- * До fogStart вода чистая, на fogEnd растворяется в небе полностью.
- * Режим переключается из панели: подбираем, насколько далеко от острова
- * вода остаётся водой.
- */
-const FOG_MODES: Array<{ start: number; end: number }> = [
-  { start: 0.5, end: 0.99 },   // 0 — как было
-  { start: 0.65, end: 0.99 },  // 1 — дальше
-  { start: 0.75, end: 0.99 },  // 2 — ещё дальше
-  { start: 0.85, end: 0.995 }, // 3 — почти без тумана
-  { start: 0.35, end: 0.8 },   // 4 — ближе, для сравнения
-];
+/** До 0.5 радиуса вода чистая, к 0.99 растворяется в небе полностью. */
+const FOG_START_RATIO = 0.5;
+const FOG_END_RATIO = 0.99;
 
 /** Где заканчивается вода: у полярной сетки — её радиус, у квадратной — половина стороны. */
 function edgeFogEnd(edge: EdgeMode): number {
@@ -547,8 +534,6 @@ uniform float foamScale;
 uniform float detailStrength;
 uniform float fogStart;
 uniform float fogEnd;
-// Во сколько раз ослабить отражение неба на воде. 1 — как есть.
-uniform float fresnelScale;
 uniform float fogDensity;
 uniform float cloudShadow;
 uniform sampler2D depthMap;
@@ -575,10 +560,7 @@ void main(void) {
   vec3 V = normalize(cameraPosition - vWorld);
   float NdV = clamp(dot(N, V), 0.0, 1.0);
   float fresnel = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
-  // Дальняя вода видна почти вдоль поверхности: fresnel стремится к 1, и вода
-  // становится зеркалом неба — её собственный цвет исчезает, а с ним и граница
-  // воды. Ослабление отражения возвращает воде цвет на всём протяжении.
-  fresnel = clamp(fresnel * fresnelScale, 0.0, 1.0);
+
 
   float crest = clamp(vHeight / waveHeight * 0.5 + 0.5, 0.0, 1.0);
   vec3 body = mix(deepColor, shallowColor, crest * 0.7);
@@ -710,14 +692,6 @@ export interface WaterHandle {
   setRadius: (radius: number) => void;
   /** Красить воду цветами неба вместо пресета. */
   setSkyTint: (on: boolean) => void;
-  /** Режим гашения солнца у горизонта. */
-  setSunFadeMode: (mode: number) => void;
-  /** Насколько далеко вода остаётся водой: индекс в FOG_MODES. */
-  setFogMode: (mode: number) => void;
-  /** Ослабить отражение неба на воде: 1 — как было, 0 — только цвет воды. */
-  setFresnelScale: (v: number) => void;
-  /** Радиус купола неба: чем больше, тем дальше видна вода. */
-  setSkyRadius: (radius: number) => void;
   update: (timeSeconds: number, cameraPosition: Vector3) => void;
   setColorPreset: (name: ColorPresetName) => void;
   setWavePreset: (name: WavePresetName) => void;
@@ -808,14 +782,6 @@ export function buildWater(
   const skyOpts: SkyOptions = { ...DEFAULT_SKY };
   // Цвет воды берётся у неба, а не из пресета: убирает расхождение на закате.
   let skyTinted = false;
-  /** Режим гашения диска солнца у горизонта: 0-3, см. applySun. */
-  let sunFadeMode = 0;
-  /** Режим тумана на краю воды: индекс в FOG_MODES. */
-  let fogMode = 0;
-  /** Множитель отражения неба на воде: 1 — как было, меньше — виднее цвет воды. */
-  let fresnelScale = 1;
-  /** Купол неба: при смене радиуса пересобирается. */
-  let skyMesh: Mesh | null = null;
   let timeSeconds = 0;
   let island = initialIsland;
   let waveName: WavePresetName = "choppy";
@@ -828,14 +794,10 @@ export function buildWater(
   // Солнце больше не задаётся пресетами: одно вычисление по игровому времени.
   const sunNow = () => sunAt(skyOpts.hours);
 
-  const makeSkyDome = () => {
-    const dome = MeshBuilder.CreateSphere("sky", { diameter: skyRadius * 2, segments: 24 }, scene);
-    dome.infiniteDistance = true;
-    dome.isPickable = false;
-    return dome;
-  };
-  const sky = makeSkyDome();
-  skyMesh = sky;
+  const dome = MeshBuilder.CreateSphere("sky", { diameter: SKY_RADIUS * 2, segments: 24 }, scene);
+  dome.infiniteDistance = true;
+  dome.isPickable = false;
+  const sky = dome;
   const skyMaterial = new ShaderMaterial("skyMat", scene, { vertex: "buhtaSky", fragment: "buhtaSky" }, {
     attributes: ["position"],
     uniforms: [
@@ -883,40 +845,13 @@ export function buildWater(
     mat.setFloat("sunAbove", smoothstep(-0.02, 0.02, sun.elevation));
 
     // Как гаснет диск у горизонта.
-    //   0 — как было: построчный срез с 0.035 и потускнение с ±0.02.
-    //   1 — мягко и ниже: диск остаётся круглым, гаснет целиком у самой воды.
-    //   2 — срез по линии воды: диск не тускнеет, его срезает горизонт.
-    //   3 — срез по воде плюс мягкое потускнение.
-    let edgeOn = 1;
-    let edgeStart = 0.0;
-    let edgeEnd = 0.035;
-    let fadeStart = -0.02;
-    let fadeEnd = 0.02;
-    if (sunFadeMode === 1) {
-      edgeOn = 0;
-      fadeStart = -0.045;
-      fadeEnd = 0.01;
-    } else if (sunFadeMode === 2) {
-      edgeStart = -0.0015;
-      edgeEnd = 0.0015;
-      fadeStart = -0.004;
-      fadeEnd = 0.001;
-    } else if (sunFadeMode === 3) {
-      edgeStart = -0.0015;
-      edgeEnd = 0.0015;
-      fadeStart = -0.01;
-      fadeEnd = 0.03;
-    } else if (sunFadeMode === 4) {
-      // Совсем без гашения: диск рисуется всегда и уходит под воду сам,
-      // вода перекрывает его как обычный объект сцены.
-      edgeOn = 0;
-      fadeStart = -2;
-      fadeEnd = -1;
-    }
-    mat.setFloat("sunEdgeOn", edgeOn);
-    mat.setFloat("sunEdgeStart", edgeStart);
-    mat.setFloat("sunEdgeEnd", edgeEnd);
-    mat.setFloat("sunFade", smoothstep(fadeStart, fadeEnd, sun.elevation));
+    // Построчный срез по высоте пикселя и потускнение диска целиком.
+    // Раньше этим управляли пять режимов из панели; оставлено исходное
+    // поведение — оно и было основным.
+    mat.setFloat("sunEdgeOn", 1);
+    mat.setFloat("sunEdgeStart", 0.0);
+    mat.setFloat("sunEdgeEnd", 0.035);
+    mat.setFloat("sunFade", smoothstep(-0.02, 0.02, sun.elevation));
     mat.setFloat("dayAmount", 1 - sun.nightMix);
 
     mat.setVector3("moonTo", new Vector3(moon.to[0], moon.to[1], moon.to[2]));
@@ -1019,7 +954,6 @@ export function buildWater(
         "sunFade",
         "fogStart",
         "fogEnd",
-        "fresnelScale",
         "fogDensity",
       ],
       samplers: ["depthMap"],
@@ -1035,13 +969,11 @@ export function buildWater(
     const radius = edgeFogEnd(variants.edge);
     // Вода чистая до половины радиуса, дальше плавно растворяется и на краю
     // сливается с небом полностью — граница круга не видна.
-    const fogSpan = FOG_MODES[fogMode] ?? FOG_MODES[0]!;
-    next.setFloat("fogStart", radius * fogSpan.start);
-    next.setFloat("fogEnd", radius * fogSpan.end);
+    next.setFloat("fogStart", radius * FOG_START_RATIO);
+    next.setFloat("fogEnd", radius * FOG_END_RATIO);
     // Плотность тумана от радиуса: раньше туман гасил воду примерно на трети радиуса,
     // поэтому круг казался маленьким при любом POLAR_RADIUS.
     next.setFloat("fogDensity", 2.15 / radius);
-    next.setFloat("fresnelScale", fresnelScale);
     next.setTexture("depthMap", depthMap);
     applyColors(next, COLOR_PRESETS[colorName]);
 
@@ -1106,37 +1038,7 @@ export function buildWater(
       if (material) applyColors(material, COLOR_PRESETS[colorName]);
       applySkyColors();
     },
-    setSunFadeMode(mode) {
-      sunFadeMode = mode;
-      applySky();
-    },
 
-    setFogMode(mode) {
-      fogMode = mode;
-      rebuild();
-    },
-
-    setFresnelScale(v) {
-      fresnelScale = v;
-      // Униформа живёт в материале: пересобирать шейдер незачем.
-      if (material) material.setFloat("fresnelScale", v);
-    },
-
-    setSkyRadius(r) {
-      if (r === skyRadius) return;
-      skyRadius = r;
-      // Купол строится один раз по диаметру, поэтому пересобираем меш:
-      // материал переносим как есть.
-      const old = skyMesh;
-      const dome = MeshBuilder.CreateSphere("sky", { diameter: r * 2, segments: 24 }, scene);
-      dome.infiniteDistance = true;
-      dome.isPickable = false;
-      if (old) {
-        dome.material = old.material;
-        old.dispose();
-      }
-      skyMesh = dome;
-    },
     setSky(patch) {
       Object.assign(skyOpts, patch);
       applySky();
