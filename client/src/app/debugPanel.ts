@@ -66,6 +66,7 @@ const SUN_FADE_NAMES: Array<[number, string]> = [
   [1, "мягко внизу"],
   [2, "срез по воде"],
   [3, "срез + мягко"],
+  [4, "без гашения"],
 ];
 
 const RADIUS_NAMES: Record<number, string> = {

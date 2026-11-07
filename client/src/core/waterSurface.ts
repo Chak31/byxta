@@ -322,7 +322,11 @@ vec3 skyAt(vec3 d) {
   float sunProx = max(dot(dir, sunTo), 0.0);
   float lowSun = 1.0 - smoothstep(0.0, 0.45, sunTo.y);
   vec3 glowColor = mix(sunColor, vec3(1.0, 0.52, 0.26), lowSun * 0.55);
-  float halo = pow(sunProx, 8.0) * (0.18 + 0.5 * lowSun) * sunAbove;
+  // Ореол узкий и почти не зависит от высоты солнца. Было pow(...,8):
+  // на 30° от диска свечение оставалось 0.32, и небо вокруг выбеливалось
+  // до предела. Диск (sunIntensity 12, тоже белый) сливался с этим пятном —
+  // поэтому солнце «исчезало» высоко над водой.
+  float halo = pow(sunProx, 64.0) * (0.10 + 0.16 * lowSun) * sunAbove;
   sky += glowColor * halo;
 
   // У горизонта на закате — полоса оранжевого, даже в стороне от солнца.
@@ -584,8 +588,12 @@ void main(void) {
   ${FOG_FRAG[v.fog]}
   // Направление к горизонту, без наклона вниз: иначе цвет тумана не совпадает
   // с небом у кромки и на стыке видна полоса.
+  // Вода уходит к горизонту под нулевым углом, и цвет тумана должен быть
+  // цветом неба РОВНО на кромке. Подъём до 0.012 брал небо выше горизонта —
+  // оно темнее, и на стыке появлялась видимая полоса. Причина была не в
+  // радиусе: поэтому 2.5к и 20к выглядели одинаково.
   vec3 toHorizon = normalize(vWorld - cameraPosition);
-  toHorizon.y = max(toHorizon.y, 0.012);
+  toHorizon.y = max(toHorizon.y, 0.0);
   vec3 fogColor = skyAt(toHorizon);
   col = mix(col, fogColor, fog);
   alpha = mix(alpha, 1.0, fog);
@@ -853,6 +861,12 @@ export function buildWater(
       edgeEnd = 0.0015;
       fadeStart = -0.01;
       fadeEnd = 0.03;
+    } else if (sunFadeMode === 4) {
+      // Совсем без гашения: диск рисуется всегда и уходит под воду сам,
+      // вода перекрывает его как обычный объект сцены.
+      edgeOn = 0;
+      fadeStart = -2;
+      fadeEnd = -1;
     }
     mat.setFloat("sunEdgeOn", edgeOn);
     mat.setFloat("sunEdgeStart", edgeStart);
