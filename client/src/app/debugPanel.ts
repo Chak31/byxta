@@ -61,6 +61,23 @@ const COVER_NAMES: Record<CoverMode, string> = {
   dense: "плотные",
 };
 
+/** Подписи: какая доля радиуса остаётся чистой водой. */
+const FOG_SPAN_TEXT: Record<number, string> = {
+  0: "чистая вода до 50% радиуса",
+  1: "чистая вода до 65%",
+  2: "чистая вода до 75%",
+  3: "чистая вода до 85%, туман почти не виден",
+  4: "чистая вода до 35% — для сравнения",
+};
+
+const FOG_MODE_NAMES: Array<[number, string]> = [
+  [0, "как было"],
+  [1, "дальше"],
+  [2, "ещё дальше"],
+  [3, "без тумана"],
+  [4, "ближе"],
+];
+
 const SUN_FADE_NAMES: Array<[number, string]> = [
   [0, "как было"],
   [1, "мягко внизу"],
@@ -180,6 +197,14 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       </section>
 
       <section class="debug__group">
+        <span class="debug__label">Дальность воды</span>
+        <div class="debug__row" data-seg="fogmode">
+          ${FOG_MODE_NAMES.map(([v, name]) => `<button type="button" data-fogmode="${v}">${name}</button>`).join("")}
+        </div>
+        <div class="debug__note" id="dbgFog">${FOG_SPAN_TEXT[current.fogMode] ?? ""}</div>
+      </section>
+
+      <section class="debug__group">
         <span class="debug__label">Горизонт воды</span>
         <div class="debug__row" data-seg="radius">
           ${RADIUS_CHOICES.map((r) => `<button type="button" data-radius="${r}">${RADIUS_NAMES[r]}</button>`).join("")}
@@ -252,6 +277,7 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     mark("speed", "speed", String(scene.clockSpeed));
     mark("radius", "radius", String(current.radius));
     mark("sunfade", "sunfade", String(current.sunFade));
+    mark("fogmode", "fogmode", String(current.fogMode));
     mark("tint", "tint", current.tint);
     mark("frame", "frame", current.frame);
   };
@@ -266,6 +292,7 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     tint: "off" as "on" | "off",
     frame: "normal" as "normal" | "low",
     sunFade: 0,
+    fogMode: 0,
   };
 
   const repaint = () => {
@@ -359,6 +386,16 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
         current.spectrum = Number(b.dataset.spectrum) as SpectrumSize;
         scene.setSpectrumSize(current.spectrum);
         syncSegments();
+      };
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-fogmode]").forEach((b) => {
+      b.onclick = () => {
+        current.fogMode = Number(b.dataset.fogmode);
+        scene.setFogMode(current.fogMode);
+        syncSegments();
+        const note = panel.querySelector<HTMLElement>("#dbgFog");
+        if (note) note.textContent = FOG_SPAN_TEXT[current.fogMode] ?? "";
       };
     });
 

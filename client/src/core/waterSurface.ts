@@ -83,6 +83,20 @@ export const DEFAULT_VARIANTS: WaterVariants = {
   spot: "soft",
 };
 
+/**
+ * Где начинается и кончается туман, как доли радиуса воды.
+ * До fogStart вода чистая, на fogEnd растворяется в небе полностью.
+ * Режим переключается из панели: подбираем, насколько далеко от острова
+ * вода остаётся водой.
+ */
+const FOG_MODES: Array<{ start: number; end: number }> = [
+  { start: 0.5, end: 0.99 },   // 0 — как было
+  { start: 0.65, end: 0.99 },  // 1 — дальше
+  { start: 0.75, end: 0.99 },  // 2 — ещё дальше
+  { start: 0.85, end: 0.995 }, // 3 — почти без тумана
+  { start: 0.35, end: 0.8 },   // 4 — ближе, для сравнения
+];
+
 /** Где заканчивается вода: у полярной сетки — её радиус, у квадратной — половина стороны. */
 function edgeFogEnd(edge: EdgeMode): number {
   return edge === "square" ? SQUARE_SPAN / 2 : POLAR_RADIUS;
@@ -684,6 +698,8 @@ export interface WaterHandle {
   setSkyTint: (on: boolean) => void;
   /** Режим гашения солнца у горизонта. */
   setSunFadeMode: (mode: number) => void;
+  /** Насколько далеко вода остаётся водой: индекс в FOG_MODES. */
+  setFogMode: (mode: number) => void;
   update: (timeSeconds: number, cameraPosition: Vector3) => void;
   setColorPreset: (name: ColorPresetName) => void;
   setWavePreset: (name: WavePresetName) => void;
@@ -776,6 +792,8 @@ export function buildWater(
   let skyTinted = false;
   /** Режим гашения диска солнца у горизонта: 0-3, см. applySun. */
   let sunFadeMode = 0;
+  /** Режим тумана на краю воды: индекс в FOG_MODES. */
+  let fogMode = 0;
   let timeSeconds = 0;
   let island = initialIsland;
   let waveName: WavePresetName = "choppy";
@@ -989,8 +1007,9 @@ export function buildWater(
     const radius = edgeFogEnd(variants.edge);
     // Вода чистая до половины радиуса, дальше плавно растворяется и на краю
     // сливается с небом полностью — граница круга не видна.
-    next.setFloat("fogStart", radius * 0.5);
-    next.setFloat("fogEnd", radius * 0.99);
+    const fogSpan = FOG_MODES[fogMode] ?? FOG_MODES[0]!;
+    next.setFloat("fogStart", radius * fogSpan.start);
+    next.setFloat("fogEnd", radius * fogSpan.end);
     // Плотность тумана от радиуса: раньше туман гасил воду примерно на трети радиуса,
     // поэтому круг казался маленьким при любом POLAR_RADIUS.
     next.setFloat("fogDensity", 2.15 / radius);
@@ -1061,6 +1080,11 @@ export function buildWater(
     setSunFadeMode(mode) {
       sunFadeMode = mode;
       applySky();
+    },
+
+    setFogMode(mode) {
+      fogMode = mode;
+      rebuild();
     },
     setSky(patch) {
       Object.assign(skyOpts, patch);

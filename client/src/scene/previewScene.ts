@@ -282,6 +282,11 @@ export class PreviewScene {
     this.water?.setSunFadeMode(mode);
   }
 
+  /** Насколько далеко от острова вода остаётся водой. */
+  setFogMode(mode: number) {
+    this.water?.setFogMode(mode);
+  }
+
   /**
    * Кадр. «Низкий» опускает взгляд ниже: линия горизонта уходит за верхний
    * край, и край воды не виден вообще, каким бы ни был радиус.
