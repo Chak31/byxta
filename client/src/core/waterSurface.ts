@@ -13,7 +13,7 @@ import { moonAt, sunAt } from "@buhta/shared/gametime";
 
 const SQUARE_SPAN = 160;
 const SQUARE_SUBDIVISIONS = 480;
-export const POLAR_RADIUS = 900;
+export const POLAR_RADIUS = 300;
 const POLAR_SEGMENTS = 512;
 const SKY_RADIUS = 500;
 
@@ -479,7 +479,6 @@ uniform vec3 cameraPosition;
 uniform vec3 deepColor;
 uniform vec3 shallowColor;
 uniform vec3 foamColor;
-uniform float sunAbove;
 uniform float time;
 uniform float waveHeight;
 uniform float foamBias;
@@ -516,9 +515,7 @@ void main(void) {
 
   float crest = clamp(vHeight / waveHeight * 0.5 + 0.5, 0.0, 1.0);
   vec3 body = mix(deepColor, shallowColor, crest * 0.7);
-  // Солнце под горизонтом не светит и не просвечивает: иначе ночью вода
-  // подсвечивается снизу, из-за луча «в солнце» под водой.
-  float NdL = clamp(dot(N, sunTo), 0.0, 1.0) * sunAbove;
+  float NdL = clamp(dot(N, sunTo), 0.0, 1.0);
   float cloudShade = 1.0;
   if (cloudShadow > 0.5 && cloudCover > 0.0) {
     float tPlane = (60.0 - vWorld.y) / max(sunTo.y, 0.05);
@@ -527,7 +524,7 @@ void main(void) {
     cloudShade = 1.0 - 0.55 * cd;
   }
   vec3 diffuse = body * (0.3 * (1.0 - 0.7 * nightMix) + sunColor * NdL * 0.9 * cloudShade);
-  float transmit = pow(clamp(dot(V, -sunTo), 0.0, 1.0), 4.0) * crest * sunAbove;
+  float transmit = pow(clamp(dot(V, -sunTo), 0.0, 1.0), 4.0) * crest;
   vec3 scatter = shallowColor * transmit * 0.8;
 
   vec3 reflected = skyAt(reflect(-V, N));
@@ -544,9 +541,7 @@ void main(void) {
   ${SHORE_FOAM[v.shore]}
   ${SPOT_FOAM[v.spot]}
   foam *= distFade;
-  // Пена светится только от света дня: ночью она тусклая, а не белая.
-  vec3 foamLit = foamColor * (0.5 + 0.5 * NdL) * (0.22 + 0.78 * sunAbove);
-  col = mix(col, foamLit, clamp(foam, 0.0, 1.0));
+  col = mix(col, foamColor * (0.5 + 0.5 * NdL), clamp(foam, 0.0, 1.0));
 
   float alpha = 1.0;
   ${ALPHA_FRAG[v.transparency]}
@@ -630,14 +625,8 @@ void main(void) {
 
 Effect.ShadersStore["buhtaFoamFragmentShader"] = `
 varying vec4 vColor;
-// Насколько сейчас светло: 1 днём, около 0.12 ночью.
-// Без этого пена оставалась белой в темноте и светилась из-под острова.
-uniform float foamLight;
-uniform vec3 foamTint;
 void main(void) {
-  // Ночью пена холоднее: тёплый белый в темноте выглядит как подсветка.
-  vec3 lit = vColor.rgb * foamTint * foamLight;
-  gl_FragColor = vec4(lit, vColor.a);
+  gl_FragColor = vColor;
 }
 `;
 
@@ -876,13 +865,6 @@ export function buildWater(
         "fogStart",
         "fogEnd",
         "fogDensity",
-        "sunAbove",
-        "moonAbove",
-        "moonIllumination",
-        "moonTo",
-        "moonIntensity",
-        "moonDisk",
-        "dayAmount",
       ],
       samplers: ["depthMap"],
       needAlphaBlending: true,
@@ -1009,16 +991,9 @@ export function buildFoam(scene: Scene, size: number, radiusAt: (theta: number) 
     "foamMat",
     scene,
     { vertex: "buhtaFoam", fragment: "buhtaFoam" },
-    {
-      attributes: ["position", "color"],
-      uniforms: ["worldViewProjection", "foamLight", "foamTint"],
-      needAlphaBlending: true,
-    },
+    { attributes: ["position", "color"], uniforms: ["worldViewProjection"], needAlphaBlending: true },
   );
   mat.backFaceCulling = false;
-  // Стартовые значения: день. Дальше их ведёт applyTimeOfDay в сцене.
-  mat.setFloat("foamLight", 1);
-  mat.setColor3("foamTint", new Color3(1, 1, 1));
   mesh.material = mat;
   mesh.isPickable = false;
   mesh.alphaIndex = 30;
