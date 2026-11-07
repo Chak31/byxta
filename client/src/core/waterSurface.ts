@@ -195,6 +195,7 @@ uniform float sunIntensity;
 uniform float sunAbove;
 uniform float moonAbove;
 uniform float moonIllumination;
+uniform float moonPhase;
 uniform float moonDisk;
 uniform float moonIntensity;
 uniform float dayAmount;
@@ -262,14 +263,23 @@ vec3 moonDiskColor(vec3 d, float ang) {
   float r = length(local);
 
   // Нормаль к сфере в этой точке диска.
-  vec3 normal = normalize(right * local.x + top * local.y + moonTo * sqrt(max(0.0, 1.0 - r * r)));
+  // Нормаль направлена к наблюдателю, то есть против moonTo. Со знаком «+»
+  // диск в полнолуние оказывался тёмным: освещённость считалась с обратной
+  // стороны, и фаза выходила перевёрнутой.
+  vec3 normal = normalize(right * local.x + top * local.y - moonTo * sqrt(max(0.0, 1.0 - r * r)));
 
   // Направление на солнце: от луны к солнцу.
-  vec3 toSun = normalize(sunTo);
+  // Фаза поворачивает направление света от полнолуния (свет строго за наблюдателем)
+  // к новолунию (свет за диском). Так серп и полумесяц получаются из геометрии.
+  float pa = moonPhase * 6.2831853;
+  vec3 toSun = normalize(-moonTo * cos(pa) + right * sin(pa));
   // Освещённая доля: от полной (1) до нуля.
   float lit = dot(normal, toSun) * 0.5 + 0.5;
   // Сжимаем к краям, чтобы терминатор был мягкий, но серп читался.
-  float shade = smoothstep(0.42, 0.62, lit + (moonIllumination - 0.5) * 1.35);
+  // Терминатор только по геометрии: полная луна — весь диск, половина —
+  // ровно половина, новолуние — тёмный. Подмешивать сюда общую
+  // освещённость нельзя: диск засвечивался целиком в любую ночь.
+  float shade = smoothstep(0.46, 0.54, lit);
 
   // Кратеры: медленный шум, чуть темнее основа.
   float craters = 0.86 + 0.14 * fbm(local * 3.1 + 11.0);
@@ -750,6 +760,7 @@ export function buildWater(
       "sunAbove",
       "moonAbove",
       "moonIllumination",
+      "moonPhase",
       "moonDisk",
       "moonIntensity",
       "dayAmount",
@@ -779,6 +790,7 @@ export function buildWater(
     mat.setVector3("moonTo", new Vector3(moon.to[0], moon.to[1], moon.to[2]));
     mat.setFloat("moonAbove", smoothstep(-0.02, 0.03, moon.elevation));
     mat.setFloat("moonIllumination", moon.illumination);
+    mat.setFloat("moonPhase", moon.phase);
     mat.setFloat("moonDisk", skyOpts.moonDisk);
     // Полная луна светит ярче тонкого серпа: иначе её не видно совсем.
     mat.setFloat("moonIntensity", skyOpts.moonIntensity * (0.45 + 0.55 * moon.illumination));

@@ -85,6 +85,7 @@ export class PreviewScene {
   private lastTick = 0;
   /** Множитель для проверки цикла: 60 — сутки за 4 минуты. */
   private timeSpeed = 1;
+  private lastSkyApplied: { nightMix: number; elevation: number } | null = null;
   private gridVisible = false;
   private buildVisible = false;
   private showcase = false;
@@ -712,6 +713,7 @@ export class PreviewScene {
 
   /** Поставить время вручную. Цикл при этом не запускается. */
   setHours(hours: number): void {
+    this.lastSkyApplied = null;
     this.gameHours = ((hours % 24) + 24) % 24;
     this.applyTimeOfDay();
     this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
@@ -742,6 +744,7 @@ export class PreviewScene {
    * по скорости из ответа, поэтому часы плавные, а не скачут раз в несколько секунд.
    */
   applyServerTime(t: { hours: number; days: number; speed: number }): void {
+    this.lastSkyApplied = null;
     this.gameHours = ((t.hours % 24) + 24) % 24;
     this.gameDays = Math.max(0, Math.floor(t.days));
     this.timeSpeed = t.speed;
@@ -800,25 +803,26 @@ export class PreviewScene {
     this.lastTick = now;
     if (!this.clockOn) return;
 
-    const beforeSun = this.sunAtHours(this.gameHours);
     const advanced = advanceClock(this.gameHours, this.gameDays, delta, this.timeSpeed);
     this.gameHours = advanced.hours;
     this.gameDays = advanced.days;
-    const afterSun = this.sunAtHours(this.gameHours);
 
-    // Небо и вода перекрашиваются не каждый кадр, а когда свет заметно сдвинулся.
-    // Сравниваем не только ночь: закат меняется и днём, по высоте солнца.
+    // Сравниваем с последним ПРИМЕНЁННЫМ состоянием, а не с соседним кадром:
+    // за кадр при x1 солнце сдвигается на доли миллионной, и сравнение по кадрам
+    // никогда не срабатывало. Поэтому солнце не двигалось.
+    const sun = this.sunAtHours(this.gameHours);
+    const last = this.lastSkyApplied;
     const moved =
-      Math.abs(afterSun.nightMix - beforeSun.nightMix) > 0.002 ||
-      Math.abs(afterSun.elevation - beforeSun.elevation) > 0.0015;
-
+      !last ||
+      Math.abs(sun.nightMix - last.nightMix) > 1e-4 ||
+      Math.abs(sun.elevation - last.elevation) > 1e-4;
     if (moved) {
+      this.lastSkyApplied = { nightMix: sun.nightMix, elevation: sun.elevation };
       this.applyTimeOfDay();
       this.water?.setSky({ hours: this.gameHours, worldHours: this.worldHours });
       this.applySeabedHorizon();
     }
     this.onTimeChanged?.(this.gameHours, this.gameDays);
-    this.onHoursChanged?.(this.gameHours);
   }
 
   private sunAtHours(h: number) {
