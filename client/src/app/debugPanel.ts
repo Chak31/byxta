@@ -126,6 +126,14 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       </header>
 
       <section class="debug__group">
+        <span class="debug__label">Дальность воды</span>
+        <div class="debug__row" data-seg="fogmode">
+          ${FOG_MODE_NAMES.map(([v, name]) => `<button type="button" data-fogmode="${v}">${name}</button>`).join("")}
+        </div>
+        <div class="debug__note" id="dbgFog">${FOG_SPAN_TEXT[current.fogMode] ?? ""}</div>
+      </section>
+
+      <section class="debug__group">
         <div class="debug__clock" id="dbgClock">${timeLabel(scene.hours)}</div>
         <div class="debug__meta" id="dbgMeta">
           день ${scene.days} · высота ${sun.elevation.toFixed(2)} · ночь ${sun.nightMix.toFixed(2)}
@@ -197,14 +205,6 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       </section>
 
       <section class="debug__group">
-        <span class="debug__label">Дальность воды</span>
-        <div class="debug__row" data-seg="fogmode">
-          ${FOG_MODE_NAMES.map(([v, name]) => `<button type="button" data-fogmode="${v}">${name}</button>`).join("")}
-        </div>
-        <div class="debug__note" id="dbgFog">${FOG_SPAN_TEXT[current.fogMode] ?? ""}</div>
-      </section>
-
-      <section class="debug__group">
         <span class="debug__label">Горизонт воды</span>
         <div class="debug__row" data-seg="radius">
           ${RADIUS_CHOICES.map((r) => `<button type="button" data-radius="${r}">${RADIUS_NAMES[r]}</button>`).join("")}
@@ -220,17 +220,6 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
         <div class="debug__note">
           радиус 2.5к/8к/12к/20к · «цвет неба» убирает стык на закате ·
           «кадр низкий» прячет горизонт
-        </div>
-      </section>
-
-      <section class="debug__group">
-        <span class="debug__label">Гашение солнца</span>
-        <div class="debug__row" data-seg="sunfade">
-          ${SUN_FADE_NAMES.map(([v, name]) => `<button type="button" data-sunfade="${v}">${name}</button>`).join("")}
-        </div>
-        <div class="debug__note">
-          «как было» — гаснет высоко, полосой через диск · «мягко внизу» — диск целый, тускнеет у воды ·
-          «срез по воде» — диск срезает горизонт · «срез + мягко» — то же с потускнением
         </div>
       </section>
 
