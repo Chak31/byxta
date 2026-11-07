@@ -200,6 +200,11 @@ uniform float nightMix;
 uniform float sunDisk;
 uniform float sunIntensity;
 uniform float sunAbove;
+// Гашение диска у горизонта: срез по высоте пикселя и общее потускнение.
+uniform float sunEdgeOn;
+uniform float sunEdgeStart;
+uniform float sunEdgeEnd;
+uniform float sunFade;
 uniform float moonAbove;
 uniform float moonIllumination;
 uniform float moonPhase;
@@ -387,13 +392,16 @@ vec3 skyAt(vec3 d) {
   // --- солнце: только над горизонтом.
   // Раньше диск рисовался всегда, поэтому после заката солнце продолжало
   // висеть в небе и отражаться в воде. Теперь при заходе за горизонт оно гаснет.
-  if (sunAbove > 0.0) {
+  // Диск солнца. Как он гаснет у горизонта, задают униформы:
+  // sunEdgeStart/End — построчный срез по высоте пикселя (при sunEdgeOn = 0 выключен),
+  // sunFade — потускнение всего диска целиком. Наборы значений переключает панель.
+  if (sunFade > 0.0) {
     float ang = acos(clamp(dot(dir, sunTo), -1.0, 1.0));
     float disk = smoothstep(sunDisk, sunDisk * 0.72, ang);
-    // У горизонта диск должен уйти за кромку воды, а не обрезаться резко.
-    float edge = smoothstep(0.0, 0.035, dir.y);
+    float edgeRaw = smoothstep(sunEdgeStart, sunEdgeEnd, dir.y);
+    float edge = mix(1.0, edgeRaw, sunEdgeOn);
     float through = 1.0 - dens * 0.30;
-    sky += sunColor * disk * sunIntensity * through * edge * sunAbove;
+    sky += sunColor * disk * sunIntensity * through * edge * sunFade;
   }
 
   return sky;
@@ -666,6 +674,8 @@ export interface WaterHandle {
   setRadius: (radius: number) => void;
   /** Красить воду цветами неба вместо пресета. */
   setSkyTint: (on: boolean) => void;
+  /** Режим гашения солнца у горизонта. */
+  setSunFadeMode: (mode: number) => void;
   update: (timeSeconds: number, cameraPosition: Vector3) => void;
   setColorPreset: (name: ColorPresetName) => void;
   setWavePreset: (name: WavePresetName) => void;
@@ -756,6 +766,8 @@ export function buildWater(
   const skyOpts: SkyOptions = { ...DEFAULT_SKY };
   // Цвет воды берётся у неба, а не из пресета: убирает расхождение на закате.
   let skyTinted = false;
+  /** Режим гашения диска солнца у горизонта: 0-3, см. applySun. */
+  let sunFadeMode = 0;
   let timeSeconds = 0;
   let island = initialIsland;
   let waveName: WavePresetName = "choppy";
@@ -785,6 +797,10 @@ export function buildWater(
       "sunDisk",
       "sunIntensity",
       "sunAbove",
+      "sunEdgeOn",
+      "sunEdgeStart",
+      "sunEdgeEnd",
+      "sunFade",
       "moonAbove",
       "moonIllumination",
       "moonPhase",
@@ -812,6 +828,36 @@ export function buildWater(
     // Плавное появление и исчезновение светил у кромки горизонта.
     // Без этого диск гаснет рывком ровно в момент захода.
     mat.setFloat("sunAbove", smoothstep(-0.02, 0.02, sun.elevation));
+
+    // Как гаснет диск у горизонта.
+    //   0 — как было: построчный срез с 0.035 и потускнение с ±0.02.
+    //   1 — мягко и ниже: диск остаётся круглым, гаснет целиком у самой воды.
+    //   2 — срез по линии воды: диск не тускнеет, его срезает горизонт.
+    //   3 — срез по воде плюс мягкое потускнение.
+    let edgeOn = 1;
+    let edgeStart = 0.0;
+    let edgeEnd = 0.035;
+    let fadeStart = -0.02;
+    let fadeEnd = 0.02;
+    if (sunFadeMode === 1) {
+      edgeOn = 0;
+      fadeStart = -0.045;
+      fadeEnd = 0.01;
+    } else if (sunFadeMode === 2) {
+      edgeStart = -0.0015;
+      edgeEnd = 0.0015;
+      fadeStart = -0.004;
+      fadeEnd = 0.001;
+    } else if (sunFadeMode === 3) {
+      edgeStart = -0.0015;
+      edgeEnd = 0.0015;
+      fadeStart = -0.01;
+      fadeEnd = 0.03;
+    }
+    mat.setFloat("sunEdgeOn", edgeOn);
+    mat.setFloat("sunEdgeStart", edgeStart);
+    mat.setFloat("sunEdgeEnd", edgeEnd);
+    mat.setFloat("sunFade", smoothstep(fadeStart, fadeEnd, sun.elevation));
     mat.setFloat("dayAmount", 1 - sun.nightMix);
 
     mat.setVector3("moonTo", new Vector3(moon.to[0], moon.to[1], moon.to[2]));
@@ -907,6 +953,11 @@ export function buildWater(
         "cloudShadow",
         "sunDisk",
         "sunIntensity",
+        "sunAbove",
+        "sunEdgeOn",
+        "sunEdgeStart",
+        "sunEdgeEnd",
+        "sunFade",
         "fogStart",
         "fogEnd",
         "fogDensity",
@@ -992,6 +1043,10 @@ export function buildWater(
       skyTinted = on;
       if (material) applyColors(material, COLOR_PRESETS[colorName]);
       applySkyColors();
+    },
+    setSunFadeMode(mode) {
+      sunFadeMode = mode;
+      applySky();
     },
     setSky(patch) {
       Object.assign(skyOpts, patch);

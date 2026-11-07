@@ -61,6 +61,13 @@ const COVER_NAMES: Record<CoverMode, string> = {
   dense: "плотные",
 };
 
+const SUN_FADE_NAMES: Array<[number, string]> = [
+  [0, "как было"],
+  [1, "мягко внизу"],
+  [2, "срез по воде"],
+  [3, "срез + мягко"],
+];
+
 const RADIUS_NAMES: Record<number, string> = {
   2500: "2.5к",
   8000: "8к",
@@ -191,6 +198,28 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       </section>
 
       <section class="debug__group">
+        <span class="debug__label">Гашение солнца</span>
+        <div class="debug__row" data-seg="sunfade">
+          ${SUN_FADE_NAMES.map(([v, name]) => `<button type="button" data-sunfade="${v}">${name}</button>`).join("")}
+        </div>
+        <div class="debug__note">
+          «как было» — гаснет высоко, полосой через диск · «мягко внизу» — диск целый, тускнеет у воды ·
+          «срез по воде» — диск срезает горизонт · «срез + мягко» — то же с потускнением
+        </div>
+      </section>
+
+      <section class="debug__group">
+        <span class="debug__label">Гашение солнца</span>
+        <div class="debug__row" data-seg="sunfade">
+          ${SUN_FADE_NAMES.map(([v, name]) => `<button type="button" data-sunfade="${v}">${name}</button>`).join("")}
+        </div>
+        <div class="debug__note">
+          «как было» — гаснет высоко, полосой через диск · «мягко внизу» — диск целый, тускнеет у воды ·
+          «срез по воде» — диск срезает горизонт · «срез + мягко» — то же с потускнением
+        </div>
+      </section>
+
+      <section class="debug__group">
         <span class="debug__label">Свет</span>
         <label class="debug__slider">Яркость солнца
           <input type="range" id="dbgSun" min="4" max="40" step="0.5" value="26">
@@ -221,6 +250,7 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     mark("spectrum", "spectrum", String(current.spectrum));
     mark("speed", "speed", String(scene.clockSpeed));
     mark("radius", "radius", String(current.radius));
+    mark("sunfade", "sunfade", String(current.sunFade));
     mark("tint", "tint", current.tint);
     mark("frame", "frame", current.frame);
   };
@@ -234,6 +264,7 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     radius: 12000,
     tint: "off" as "on" | "off",
     frame: "normal" as "normal" | "low",
+    sunFade: 0,
   };
 
   const repaint = () => {
@@ -326,6 +357,14 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       b.onclick = () => {
         current.spectrum = Number(b.dataset.spectrum) as SpectrumSize;
         scene.setSpectrumSize(current.spectrum);
+        syncSegments();
+      };
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-sunfade]").forEach((b) => {
+      b.onclick = () => {
+        current.sunFade = Number(b.dataset.sunfade);
+        scene.setSunFadeMode(current.sunFade);
         syncSegments();
       };
     });

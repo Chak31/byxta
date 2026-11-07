@@ -277,6 +277,11 @@ export class PreviewScene {
     this.water?.setSkyTint(on);
   }
 
+  /** Как гаснет диск солнца у горизонта: 0-3, см. applySun в waterSurface. */
+  setSunFadeMode(mode: number) {
+    this.water?.setSunFadeMode(mode);
+  }
+
   /**
    * Кадр. «Низкий» опускает взгляд ниже: линия горизонта уходит за верхний
    * край, и край воды не виден вообще, каким бы ни был радиус.
