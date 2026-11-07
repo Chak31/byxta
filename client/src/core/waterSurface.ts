@@ -18,7 +18,15 @@ export let POLAR_RADIUS = 12000;
 /** Варианты радиуса для панели. */
 export const RADIUS_CHOICES = [2500, 8000, 12000, 20000];
 const POLAR_SEGMENTS = 512;
-const SKY_RADIUS = 500;
+/**
+ * Радиус купола неба. Купол — сфера вокруг камеры, и всё, что дальше него,
+ * оказывается ЗА куполом: небо закрывает дальнюю воду. При 500 вода
+ * обрывалась на 500 единицах, хотя сетка уходит на 12000 — отсюда «край
+ * воды», который не двигался ни от радиуса, ни от тумана.
+ */
+let skyRadius = 500;
+/** Варианты радиуса купола для панели. */
+export const SKY_RADIUS_CHOICES = [500, 5000, 20000];
 
 export type ShoreMode = "analytic" | "depth";
 export type TransparencyMode = "none" | "fresnel" | "depth";
@@ -539,6 +547,8 @@ uniform float foamScale;
 uniform float detailStrength;
 uniform float fogStart;
 uniform float fogEnd;
+// Во сколько раз ослабить отражение неба на воде. 1 — как есть.
+uniform float fresnelScale;
 uniform float fogDensity;
 uniform float cloudShadow;
 uniform sampler2D depthMap;
@@ -565,6 +575,10 @@ void main(void) {
   vec3 V = normalize(cameraPosition - vWorld);
   float NdV = clamp(dot(N, V), 0.0, 1.0);
   float fresnel = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
+  // Дальняя вода видна почти вдоль поверхности: fresnel стремится к 1, и вода
+  // становится зеркалом неба — её собственный цвет исчезает, а с ним и граница
+  // воды. Ослабление отражения возвращает воде цвет на всём протяжении.
+  fresnel = clamp(fresnel * fresnelScale, 0.0, 1.0);
 
   float crest = clamp(vHeight / waveHeight * 0.5 + 0.5, 0.0, 1.0);
   vec3 body = mix(deepColor, shallowColor, crest * 0.7);
@@ -700,6 +714,10 @@ export interface WaterHandle {
   setSunFadeMode: (mode: number) => void;
   /** Насколько далеко вода остаётся водой: индекс в FOG_MODES. */
   setFogMode: (mode: number) => void;
+  /** Ослабить отражение неба на воде: 1 — как было, 0 — только цвет воды. */
+  setFresnelScale: (v: number) => void;
+  /** Радиус купола неба: чем больше, тем дальше видна вода. */
+  setSkyRadius: (radius: number) => void;
   update: (timeSeconds: number, cameraPosition: Vector3) => void;
   setColorPreset: (name: ColorPresetName) => void;
   setWavePreset: (name: WavePresetName) => void;
@@ -794,6 +812,10 @@ export function buildWater(
   let sunFadeMode = 0;
   /** Режим тумана на краю воды: индекс в FOG_MODES. */
   let fogMode = 0;
+  /** Множитель отражения неба на воде: 1 — как было, меньше — виднее цвет воды. */
+  let fresnelScale = 1;
+  /** Купол неба: при смене радиуса пересобирается. */
+  let skyMesh: Mesh | null = null;
   let timeSeconds = 0;
   let island = initialIsland;
   let waveName: WavePresetName = "choppy";
@@ -806,9 +828,14 @@ export function buildWater(
   // Солнце больше не задаётся пресетами: одно вычисление по игровому времени.
   const sunNow = () => sunAt(skyOpts.hours);
 
-  const sky = MeshBuilder.CreateSphere("sky", { diameter: SKY_RADIUS * 2, segments: 24 }, scene);
-  sky.infiniteDistance = true;
-  sky.isPickable = false;
+  const makeSkyDome = () => {
+    const dome = MeshBuilder.CreateSphere("sky", { diameter: skyRadius * 2, segments: 24 }, scene);
+    dome.infiniteDistance = true;
+    dome.isPickable = false;
+    return dome;
+  };
+  const sky = makeSkyDome();
+  skyMesh = sky;
   const skyMaterial = new ShaderMaterial("skyMat", scene, { vertex: "buhtaSky", fragment: "buhtaSky" }, {
     attributes: ["position"],
     uniforms: [
@@ -992,6 +1019,7 @@ export function buildWater(
         "sunFade",
         "fogStart",
         "fogEnd",
+        "fresnelScale",
         "fogDensity",
       ],
       samplers: ["depthMap"],
@@ -1013,6 +1041,7 @@ export function buildWater(
     // Плотность тумана от радиуса: раньше туман гасил воду примерно на трети радиуса,
     // поэтому круг казался маленьким при любом POLAR_RADIUS.
     next.setFloat("fogDensity", 2.15 / radius);
+    next.setFloat("fresnelScale", fresnelScale);
     next.setTexture("depthMap", depthMap);
     applyColors(next, COLOR_PRESETS[colorName]);
 
@@ -1085,6 +1114,28 @@ export function buildWater(
     setFogMode(mode) {
       fogMode = mode;
       rebuild();
+    },
+
+    setFresnelScale(v) {
+      fresnelScale = v;
+      // Униформа живёт в материале: пересобирать шейдер незачем.
+      if (material) material.setFloat("fresnelScale", v);
+    },
+
+    setSkyRadius(r) {
+      if (r === skyRadius) return;
+      skyRadius = r;
+      // Купол строится один раз по диаметру, поэтому пересобираем меш:
+      // материал переносим как есть.
+      const old = skyMesh;
+      const dome = MeshBuilder.CreateSphere("sky", { diameter: r * 2, segments: 24 }, scene);
+      dome.infiniteDistance = true;
+      dome.isPickable = false;
+      if (old) {
+        dome.material = old.material;
+        old.dispose();
+      }
+      skyMesh = dome;
     },
     setSky(patch) {
       Object.assign(skyOpts, patch);

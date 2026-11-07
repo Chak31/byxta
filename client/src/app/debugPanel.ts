@@ -70,6 +70,19 @@ const FOG_SPAN_TEXT: Record<number, string> = {
   4: "чистая вода до 35% — для сравнения",
 };
 
+const SKY_RADIUS_MODES: Array<[number, string]> = [
+  [500, "500"],
+  [5000, "5000"],
+  [20000, "20000"],
+];
+
+const REFLECT_MODES: Array<[number, string]> = [
+  [1, "как было"],
+  [0.5, "слабее"],
+  [0.25, "ещё слабее"],
+  [0, "без отражения"],
+];
+
 const FOG_MODE_NAMES: Array<[number, string]> = [
   [0, "как было"],
   [1, "дальше"],
@@ -124,6 +137,28 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
         <span class="debug__title">Отладка</span>
         <button type="button" class="debug__hide" data-act="hide" title="Свернуть (&#92;)">×</button>
       </header>
+
+      <section class="debug__group">
+        <span class="debug__label">Купол неба</span>
+        <div class="debug__row" data-seg="skyradius">
+          ${SKY_RADIUS_MODES.map(([v, name]) => `<button type="button" data-skyradius="${v}">${name}</button>`).join("")}
+        </div>
+        <div class="debug__note">
+          небо — сфера вокруг камеры: всё, что дальше неё, закрыто небом.
+          500 — вода обрывается на 500, 20000 — доходит до горизонта
+        </div>
+      </section>
+
+      <section class="debug__group">
+        <span class="debug__label">Отражение на воде</span>
+        <div class="debug__row" data-seg="reflect">
+          ${REFLECT_MODES.map(([v, name]) => `<button type="button" data-reflect="${v}">${name}</button>`).join("")}
+        </div>
+        <div class="debug__note">
+          дальняя вода видна вдоль поверхности и отражает небо почти целиком —
+          собственный цвет пропадает. Ослабление отражения возвращает цвет
+        </div>
+      </section>
 
       <section class="debug__group">
         <span class="debug__label">Дальность воды</span>
@@ -267,6 +302,8 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     mark("radius", "radius", String(current.radius));
     mark("sunfade", "sunfade", String(current.sunFade));
     mark("fogmode", "fogmode", String(current.fogMode));
+    mark("reflect", "reflect", String(current.reflect));
+    mark("skyradius", "skyradius", String(current.skyRadius));
     mark("tint", "tint", current.tint);
     mark("frame", "frame", current.frame);
   };
@@ -282,6 +319,8 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
     frame: "normal" as "normal" | "low",
     sunFade: 0,
     fogMode: 0,
+    reflect: 1,
+    skyRadius: 500,
   };
 
   const repaint = () => {
@@ -374,6 +413,22 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       b.onclick = () => {
         current.spectrum = Number(b.dataset.spectrum) as SpectrumSize;
         scene.setSpectrumSize(current.spectrum);
+        syncSegments();
+      };
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-skyradius]").forEach((b) => {
+      b.onclick = () => {
+        current.skyRadius = Number(b.dataset.skyradius);
+        scene.setSkyRadius(current.skyRadius);
+        syncSegments();
+      };
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-reflect]").forEach((b) => {
+      b.onclick = () => {
+        current.reflect = Number(b.dataset.reflect);
+        scene.setFresnelScale(current.reflect);
         syncSegments();
       };
     });
