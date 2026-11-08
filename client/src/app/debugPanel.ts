@@ -20,6 +20,14 @@ import {
 import type { PreviewScene } from "../scene/previewScene";
 import type { CoverMode, ColorPresetName } from "../core/waterSurface";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
+import { SHORE_STYLES, type ShoreStyle } from "../core/waterSurface";
+
+const SHORE_NAMES: Record<ShoreStyle, string> = {
+  current: "как было",
+  softSand: "мягкий песок",
+  thinLine: "тонкая линия",
+  none: "без пены",
+};
 
 const STORAGE_KEY = "buhta.debugPanel";
 
@@ -200,9 +208,25 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
           <input type="checkbox" id="dbgCamera"> Вращение камеры
         </label>
       </section>
+
+      <section class="debug__group">
+        <span class="debug__label">Берег</span>
+        <div class="debug__row" id="dbgShore">
+          ${SHORE_STYLES.map((v) => `<button type="button" data-shore="${v}">${SHORE_NAMES[v]}</button>`).join("")}
+        </div>
+        <div class="debug__note">вид полосы вокруг острова; переключается сразу</div>
+      </section>
     `;
 
     bind();
+    panel.querySelectorAll<HTMLButtonElement>("[data-shore]").forEach((btn) => {
+      btn.onclick = () => {
+        const v = btn.dataset.shore as ShoreStyle;
+        scene.setShoreStyle(v);
+        panel.querySelectorAll<HTMLButtonElement>("[data-shore]").forEach((b) => b.classList.toggle("is-active", b === btn));
+      };
+    });
+    panel.querySelector<HTMLButtonElement>(`[data-shore="${scene.shoreStyleName}"]`)?.classList.add("is-active");
     syncSegments();
   };
 

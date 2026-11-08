@@ -87,6 +87,20 @@ const MESSAGES: Record<string, string> = {
   island_already_chosen: "Остров уже выбран",
   email_already_registered: "Эта почта уже зарегистрирована. Войдите или сбросьте пароль",
   invalid_reset_token: "Ссылка сброса недействительна или истекла",
+  not_enough_resources: "Не хватает ресурсов для постройки",
+  limit_reached: "Лимит этого здания исчерпан",
+  needs_townhall: "Сначала поставьте ратушу",
+  needs_water: "Нужна вода рядом: поставьте у берега",
+  not_unlocked: "Это здание откроется на более высоком уровне ратуши",
+  no_builders: "Все строители заняты, дождитесь освобождения",
+  cell_occupied: "Здесь уже стоит другое здание",
+  not_buildable: "Здесь нельзя строить: вода или склон",
+  no_decor_in_panel: "Такого декора нет в панели: купите в магазине",
+  still_building: "Здание ещё строится",
+  max_level: "Здание уже на максимальном уровне",
+  not_upgradable: "Этот объект нельзя улучшить",
+  building_not_found: "Здание не найдено, список обновлён",
+  not_removable: "Это здание нельзя убрать с острова",
 };
 
 type AuthTheme = "window" | "clean";
@@ -915,6 +929,7 @@ function showIsland(islandId: string): void {
       const limit = maxCountFor(kind, townhallLevel ?? 0);
       return {
         kind,
+        cost: costFor(kind, 1),
         name: d.name,
         cells: shapeCells(d.shape),
         category: d.category,
@@ -948,6 +963,16 @@ function showIsland(islandId: string): void {
     { passive: false },
   );
 
+  /** Каких ресурсов не хватает на стройку. Пустой список — хватает всего. */
+  const missingResources = (cost: Partial<Record<string, number>>) => {
+    const names: Record<string, string> = { wood: "дерево", cloth: "ткань", metal: "металл", provisions: "провизия", gold: "золото" };
+    const have = panel.resources as Record<string, number>;
+    return Object.entries(cost)
+      .filter(([k, need]) => (have[k] ?? 0) < (need ?? 0))
+      .map(([k, need]) => ({ name: names[k] ?? k, need: (need ?? 0).toLocaleString("ru-RU"), have: (have[k] ?? 0).toLocaleString("ru-RU") }));
+  };
+
+  /** Скрипт: данные ресурсов ещё не загружены — проверку не делаем, решит сервер. */
   const drawPanel = () => {
     rebuildItems();
     panel.selectedInfo = selectedInfo();
@@ -1052,6 +1077,12 @@ function showIsland(islandId: string): void {
         }
         if (cs === "no-builders") {
           setError("Все строители заняты, подождите");
+          return;
+        }
+        // Нехватка ресурсов видна сразу: не берём здание в руку, а называем, чего не хватает.
+        const missing = missingResources(item.cost);
+        if (missing.length > 0) {
+          setError(`Не хватает: ${missing.map((m) => `${m.name} ${m.need} (есть ${m.have})`).join(", ")}`);
           return;
         }
 
@@ -1326,6 +1357,26 @@ function showIsland(islandId: string): void {
   scene.onBuildingPick = (id) => {
     panel.selected = id;
     drawPanel();
+  };
+
+  // Декор, которого тянем над панелью: подсвечиваем панель, что здание уйдёт на хранение.
+  scene.onPanelHover = (over) => {
+    panelEl.classList.toggle("is-drop-target", over);
+  };
+
+  // Декор, отпущенный над панелью: снимаем с острова, он остаётся в панели.
+  scene.onDropToPanel = (id) => {
+    void (async () => {
+      try {
+        await authed("DELETE", `/me/buildings/${id}`);
+        scene.removeBuilding(id);
+        setError("");
+      } catch (err) {
+        setError(errorText(err));
+      }
+      await reloadBuildings();
+      await reloadPlayer();
+    })();
   };
 
   // Причина красного призрака — в подвале панели, одной строкой.

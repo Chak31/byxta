@@ -22,6 +22,8 @@ export type PanelTab = "build" | "fleet" | "contracts" | "shop";
 
 export interface PanelItem {
   kind: BuildingKind;
+  /** Стоимость первого уровня: сравнивается с ресурсами до запроса. */
+  cost: Partial<Record<string, number>>;
   name: string;
   cells: number;
   category: BuildingCategory;

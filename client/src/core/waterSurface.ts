@@ -1020,17 +1020,58 @@ export function buildWater(
   };
 }
 
-export function buildFoam(scene: Scene, size: number, radiusAt: (theta: number) => number): Mesh {
-  const half = size / 2;
-  const segments = 512;
-  const rings: Array<[number, number]> = [
+/**
+ * Варианты береговой линии. «current» — прежнее поведение; остальные — для сравнения.
+ * Переключаются из отладочной панели без перезагрузки.
+ */
+export type ShoreStyle = "current" | "softSand" | "thinLine" | "none";
+export const SHORE_STYLES: ShoreStyle[] = ["current", "softSand", "thinLine", "none"];
+
+/** Кольца пены: множитель радиуса и прозрачность. */
+const SHORE_RINGS: Record<ShoreStyle, Array<[number, number]>> = {
+  current: [
     [1.05, 0.0],
     [1.036, 0.4],
     [1.022, 0.8],
     [1.01, 0.8],
     [0.998, 0.35],
     [0.985, 0.0],
-  ];
+  ],
+  // Песок плавно переходит в воду, белой кромки почти нет.
+  softSand: [
+    [1.03, 0.0],
+    [1.018, 0.22],
+    [1.006, 0.3],
+    [0.994, 0.12],
+    [0.982, 0.0],
+  ],
+  // Тонкая светлая линия у самой воды.
+  thinLine: [
+    [1.012, 0.0],
+    [1.006, 0.55],
+    [1.0, 0.55],
+    [0.994, 0.0],
+  ],
+  none: [],
+};
+
+/** Текущий вариант; меш пересобирается при смене. */
+let currentShore: ShoreStyle = "current";
+export function getShoreStyle(): ShoreStyle {
+  return currentShore;
+}
+
+export function buildFoam(scene: Scene, size: number, radiusAt: (theta: number) => number, style: ShoreStyle = currentShore): Mesh {
+  currentShore = style;
+  const half = size / 2;
+  const segments = 512;
+  const rings = SHORE_RINGS[style];
+  if (rings.length === 0) {
+    // «Без пены»: пустой меш, чтобы остальной код не менял вызовы.
+    const empty = new Mesh("foam", scene);
+    empty.isPickable = false;
+    return empty;
+  }
 
   const positions = new Float32Array(rings.length * segments * 3);
   const colors = new Float32Array(rings.length * segments * 4);

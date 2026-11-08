@@ -28,6 +28,7 @@ import {
   createSeabedFadeMaterial,
   type ColorPresetName,
   type HorizonMode,
+  type ShoreStyle,
   type SkyOptions,
   type WaterHandle,
 } from "../core/waterSurface";
@@ -36,7 +37,7 @@ import { advanceClock, lunarDaysUntil, moonAt, sunAt } from "@buhta/shared/gamet
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
-import { heightOf, shapeCells, shapeOf, defOf, type BuildingKind } from "@buhta/shared/buildingKinds";
+import { heightOf, shapeCells, shapeOf, defOf, isDecor, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
@@ -80,7 +81,13 @@ export class PreviewScene {
   /** Клетки острова, которые можно застроить. Пересчитывается при смене острова. */
   private buildableCache: Set<string> | null = null;
   /** Метки стройки над зданиями: id -> плоскость с текстурой и срок окончания. */
+  private shoreStyle: ShoreStyle = "current";
   private buildLabels = new Map<string, { plane: Mesh; tex: DynamicTexture; finishesAt: number; text: string }>();
+
+  /** Декор отпустили над панелью строительства: снять с острова, в панель. */
+  onDropToPanel?: (id: string) => void;
+  /** Курсор над панелью строительства — подсветить её. Вызывается при движении. */
+  onPanelHover?: (over: boolean) => void;
 
   /** Выбор готового здания вне режима строительства: панель здания. */
   onBuildingPick?: (id: string | null) => void;
@@ -243,6 +250,10 @@ export class PreviewScene {
           if (moved >= PreviewScene.DRAG_PX) this.beginDrag(d.id);
         }
         this.updateGhost();
+        // Подсвечиваем панель, если тянем декор и курсор над ней.
+        if (this.session?.id && isDecor(this.buildingKinds.get(this.session.id) ?? "")) {
+          this.onPanelHover?.(this.isOverPanel(this.scene.pointerX, this.scene.pointerY));
+        }
       }
       else if (info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 2) this.cancelSession();
       else if (info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 0) this.onPointerDown();
@@ -420,7 +431,18 @@ export class PreviewScene {
   private buildFoamRing() {
     this.foam?.dispose();
     const island = this.island;
-    this.foam = buildFoam(this.scene, this.size, (theta) => islandRadius(island, theta));
+    this.foam = buildFoam(this.scene, this.size, (theta) => islandRadius(island, theta), this.shoreStyle);
+  }
+
+  /** Текущий вариант береговой линии (для отладочной панели). */
+  get shoreStyleName(): ShoreStyle {
+    return this.shoreStyle;
+  }
+
+  /** Вариант береговой линии. Смена пересобирает пену сразу, без перезагрузки. */
+  setShoreStyle(style: ShoreStyle) {
+    this.shoreStyle = style;
+    this.buildFoamRing();
   }
 
   private applyTerrain() {
@@ -632,6 +654,14 @@ export class PreviewScene {
     this.ghost?.setEnabled(false);
   }
 
+  /** Лежит ли точка (экранная) внутри панели строительства. */
+  private isOverPanel(x: number, y: number): boolean {
+    const el = document.getElementById("panel");
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }
+
   /** Начать перетаскивание здания: прячем его и ведём призрак. */
   private beginDrag(id: string) {
     const p = this.layout.get(id);
@@ -678,6 +708,15 @@ export class PreviewScene {
     const moved = Math.hypot(this.scene.pointerX - d.x, this.scene.pointerY - d.y);
     if (moved < PreviewScene.DRAG_PX) return;
     if (!this.session || this.session.id !== d.id) return;
+    // Декор, отпущенный над панелью, уходит на хранение, а не ставится на остров.
+    const overPanel = this.isOverPanel(this.scene.pointerX, this.scene.pointerY);
+    if (overPanel && isDecor(this.buildingKinds.get(d.id) ?? "")) {
+      const id = d.id;
+      this.cancelSession();
+      this.onPanelHover?.(false);
+      this.onDropToPanel?.(id);
+      return;
+    }
     const cell = this.session.anchor;
     if (cell && this.lastProblem === null) {
       this.commitSession();
