@@ -1,5 +1,6 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
@@ -78,6 +79,9 @@ export class PreviewScene {
   private ghostMats: { ok: StandardMaterial; bad: StandardMaterial } | null = null;
   /** Клетки острова, которые можно застроить. Пересчитывается при смене острова. */
   private buildableCache: Set<string> | null = null;
+  /** Метки стройки над зданиями: id -> плоскость с текстурой и срок окончания. */
+  private buildLabels = new Map<string, { plane: Mesh; tex: DynamicTexture; finishesAt: number; text: string }>();
+
   /** Выбор готового здания вне режима строительства: панель здания. */
   onBuildingPick?: (id: string | null) => void;
 
@@ -255,6 +259,7 @@ export class PreviewScene {
       this.water?.update(performance.now() / 1000, this.camera.position);
       this.seabedFade?.setVector3("cameraPosition", this.camera.position);
       this.tickClock();
+      this.tickBuildLabels();
     });
 
     this.engine.runRenderLoop(() => this.scene.render());
@@ -716,6 +721,78 @@ export class PreviewScene {
     mesh.setEnabled(true);
   }
 
+  /** Подпись стройки над зданием: «4:12» или «1 ч 03». Текст обновляется каждую секунду. */
+  setBuildLabel(id: string, finishesAt: number) {
+    const mesh = this.buildingMeshes.get(id);
+    if (!mesh) return;
+    let label = this.buildLabels.get(id);
+    if (!label) {
+      const plane = MeshBuilder.CreatePlane(`label_${id}`, { width: 2.2, height: 0.7 }, this.scene);
+      plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      plane.isPickable = false;
+      plane.parent = mesh;
+      plane.position.y = mesh.getBoundingInfo().boundingBox.extendSize.y + 1.2;
+      const tex = new DynamicTexture(`labelTex_${id}`, { width: 256, height: 80 }, this.scene, false);
+      tex.hasAlpha = true;
+      const mat = new StandardMaterial(`labelMat_${id}`, this.scene);
+      mat.diffuseTexture = tex;
+      mat.emissiveTexture = tex;
+      mat.opacityTexture = tex;
+      mat.backFaceCulling = false;
+      mat.disableLighting = true;
+      plane.material = mat;
+      label = { plane, tex, finishesAt, text: "" };
+      this.buildLabels.set(id, label);
+    }
+    label.finishesAt = finishesAt;
+    this.paintBuildLabel(id);
+  }
+
+  /** Перерисовать текст метки по оставшемуся времени. Готово — метка убирается. */
+  private paintBuildLabel(id: string) {
+    const label = this.buildLabels.get(id);
+    if (!label) return;
+    const left = Math.max(0, Math.ceil((label.finishesAt - Date.now()) / 1000));
+    const text = left === 0 ? "готово" : left >= 3600 ? `${Math.floor(left / 3600)} ч ${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    if (text === label.text) return;
+    label.text = text;
+    const ctx = label.tex.getContext();
+    ctx.clearRect(0, 0, 256, 80);
+    // Скруглённый фон без roundRect (его нет в типах ICanvasRenderingContext).
+    ctx.fillStyle = "rgba(7, 20, 33, 0.85)";
+    ctx.beginPath();
+    ctx.moveTo(18, 8);
+    ctx.lineTo(238, 8);
+    ctx.quadraticCurveTo(252, 8, 252, 22);
+    ctx.lineTo(252, 58);
+    ctx.quadraticCurveTo(252, 72, 238, 72);
+    ctx.lineTo(18, 72);
+    ctx.quadraticCurveTo(4, 72, 4, 58);
+    ctx.lineTo(4, 22);
+    ctx.quadraticCurveTo(4, 8, 18, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = left === 0 ? "#9fe8c0" : "#e8f6fb";
+    ctx.font = "600 34px system-ui, sans-serif";
+    // Центрируем вручную: выравнивание текста не объявлено в типах контекста.
+    const w = ctx.measureText(text).width;
+    ctx.fillText(text, 128 - w / 2, 52);
+    label.tex.update();
+  }
+
+  /** Обновить все метки стройки; готовые убираем. Вызывается из сцены каждый кадр — дёшево. */
+  private tickBuildLabels() {
+    for (const [id, label] of this.buildLabels) {
+      if (label.finishesAt <= Date.now()) {
+        label.plane.dispose();
+        label.tex.dispose();
+        this.buildLabels.delete(id);
+        continue;
+      }
+      this.paintBuildLabel(id);
+    }
+  }
+
   private placeMesh(mesh: Mesh, anchor: Cell, rot: Rotation, kind = "townhall") {
     const half = this.size / 2;
     const cells = footprintCells(anchor, rot, shapeOf(kind));
@@ -836,10 +913,12 @@ export class PreviewScene {
   }
 
   /** Грузит сохранённые постройки с сервера и восстанавливает их в сцене. */
-  loadBuildings(list: Array<{ id: string; kind: string; anchorI: number; anchorJ: number; rot: number }>) {
+  loadBuildings(list: Array<{ id: string; kind: string; anchorI: number; anchorJ: number; rot: number; status?: string; finishesAt?: string | null }>) {
     this.clearBuildings();
     for (const b of list) {
       const kind = (b.kind as BuildingKind) ?? "townhall";
+      // Строящееся здание получает метку с оставшимся временем.
+      if (b.status === "building" && b.finishesAt) this.setBuildLabel(b.id, new Date(b.finishesAt).getTime());
       this.buildingKinds.set(b.id, kind);
       this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation, shapeOf(kind));
       this.syncBuilding(b.id);

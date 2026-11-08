@@ -1260,13 +1260,17 @@ function showIsland(islandId: string): void {
     kind: BuildingKind;
   }) => {
     try {
-      await authed("POST", "/me/buildings", {
+      const created = await authed<{ status: string; finishesAt: string | null }>("POST", "/me/buildings", {
         id: placed.id,
         kind: placed.kind,
         anchorI: placed.anchorI,
         anchorJ: placed.anchorJ,
         rot: placed.rot,
       });
+      // Строится — сразу показываем таймер над зданием, не дожидаясь перечитки списка.
+      if (created.status === "building" && created.finishesAt) {
+        scene.setBuildLabel(placed.id, new Date(created.finishesAt).getTime());
+      }
       // Руки пустеют, но режим остаётся: игрок часто ставит несколько
       // зданий подряд, и выходить после каждого — мучение.
       panel.held = null;
