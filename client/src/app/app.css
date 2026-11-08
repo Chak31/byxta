@@ -896,20 +896,55 @@ input[type="text"]:focus {
 }
 
 @media (max-width: 760px) {
-  .build-bar {
-    left: 10px;
-    right: 10px;
+  
+
+  
+
+  .panel {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
     transform: none;
-    flex-direction: column;
-    gap: 4px;
-    border-radius: 14px;
+    padding: 8px 10px 10px;
+    border-radius: 16px;
   }
 
-  .build-bar__kinds {
-    padding-right: 0;
-    border-right: none;
-    flex-wrap: wrap;
-    justify-content: center;
+  .panel__tabs {
+    gap: 4px;
+    overflow-x: auto;
+  }
+
+  .panel__tab {
+    padding: 7px 12px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .panel__cats {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .panel__cat {
+    white-space: nowrap;
+  }
+
+  /* На телефоне один ряд с горизонтальной прокруткой: палец попадает точнее. */
+  .panel__cards {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: 84px;
+    grid-auto-rows: 82px;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 4px;
+  }
+
+  .card__name {
+    font-size: 11px;
   }
 
   .auth {
@@ -1001,76 +1036,268 @@ input[type="text"]:focus {
   box-shadow: 0 0 0 1px rgba(140, 235, 170, 0.5);
 }
 
-.build-bar {
+/* ------------------------------------------------------------------ нижняя панель
+   Заменяет прежний док с кнопкой «Строить». Три состояния:
+   collapsed — только вкладки, open — карточки зданий, thin — полоска,
+   когда здание в руке и нужен обзор острова. */
+
+.panel {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  bottom: 14px;
   transform: translateX(-50%);
   display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 11px 20px;
-  font-size: 13px;
+  flex-direction: column;
+  gap: 8px;
+  width: min(1180px, calc(100vw - 28px));
+  padding: 10px 14px 12px;
   color: #dcecf4;
-  background: rgba(8, 24, 40, 0.86);
+  background: linear-gradient(180deg, rgba(10, 28, 43, 0.94), rgba(7, 20, 33, 0.97));
   border: 1px solid var(--line);
-  border-radius: 999px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(8px);
-  z-index: 6;
+  border-radius: 18px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(12px);
+  z-index: 30;
 }
 
-/* Виды построек: кнопка с числом занимаемых клеток. */
-.build-bar__kinds {
-  display: flex;
-  gap: 4px;
-  padding-right: 14px;
-  border-right: 1px solid var(--line);
+/* Свёрнутая: остаются только вкладки. */
+.panel[data-state="collapsed"] .panel__cats,
+.panel[data-state="collapsed"] .panel__cards,
+.panel[data-state="collapsed"] .panel__foot {
+  display: none;
 }
 
-.build-bar__kind {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 5px 10px;
-  font: inherit;
+/* Тонкая: панель сжата, когда игрок несёт здание и нужен обзор. */
+.panel[data-state="thin"] {
+  padding: 6px 10px;
+  opacity: 0.55;
+}
+
+.panel[data-state="thin"] .panel__cats,
+.panel[data-state="thin"] .panel__cards {
+  display: none;
+}
+
+/* Приём здания из руки: панель подсвечивается как цель. */
+.panel.is-drop-target {
+  border-color: #7bd88f;
+  box-shadow: 0 0 0 2px rgba(123, 216, 143, 0.45), 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+.panel__error {
+  margin: 0;
   font-size: 12px;
+  min-height: 0;
+}
+
+.panel__error:empty {
+  display: none;
+}
+
+.panel__tabs {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel__tab {
+  padding: 8px 18px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.panel__tab:hover {
   color: #cfe4ee;
   background: rgba(255, 255, 255, 0.06);
+}
+
+.panel__tab.is-on {
+  color: #06202c;
+  background: linear-gradient(180deg, #8fe3f1, #4fc0d6);
+}
+
+.panel__cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.panel__cat {
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 999px;
   cursor: pointer;
 }
 
-.build-bar__kind i {
-  font-style: normal;
+.panel__cat:hover {
+  color: #cfe4ee;
+}
+
+.panel__cat.is-on {
+  color: #bff0ff;
+  border-color: rgba(140, 235, 170, 0.4);
+  background: rgba(140, 235, 170, 0.12);
+}
+
+/* Два ряда карточек на широком экране, один с прокруткой на телефоне. */
+.panel__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-auto-rows: 84px;
+  gap: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.panel__empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 22px 0;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.panel__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.panel__free {
+  font-weight: 600;
+  color: #9fe8c0;
+}
+
+.panel__warn {
+  color: #f0c07a;
+}
+
+.panel__hold {
+  color: #8fe3f1;
+}
+
+/* ------------------------------------------------------------------ карточка здания */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 4px;
+  font: inherit;
+  color: #cfe4ee;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 130ms ease, border-color 130ms ease, transform 90ms ease;
+}
+
+.card:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.card:active {
+  transform: scale(0.97);
+}
+
+.card__icon {
+  display: block;
+  width: 34px;
+  height: 24px;
+  color: #9fe8c0;
+}
+
+.card__icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.card__name {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.card__meta {
   font-size: 10px;
   color: var(--muted);
 }
 
-.build-bar__kind:hover {
-  background: rgba(255, 255, 255, 0.12);
+.card__note {
+  font-size: 9.5px;
+  color: var(--muted);
+  opacity: 0.8;
+  text-align: center;
+  line-height: 1.1;
 }
 
-.build-bar__kind.is-on {
-  color: #04202a;
-  font-weight: 700;
-  background: linear-gradient(180deg, var(--accent-hi), var(--accent));
-  border-color: transparent;
+/* Уже построено: приглушено, но нажать можно — подскажем, что делать. */
+.card--built {
+  opacity: 0.62;
 }
 
-.build-bar__kind.is-on i {
-  color: #04202a;
-  opacity: 0.7;
+/* Лимит исчерпан: серая, без значка. */
+.card--limit {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
-.build-bar__hint {
+.card--limit .card__icon {
   color: var(--muted);
 }
 
-.build-bar__count {
-  font-weight: 600;
-  color: #9fe8c0;
+/* Закрыто по уровню: силуэт с замком и подписью «ратуша N». */
+.card--locked {
+  background: rgba(255, 255, 255, 0.02);
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.12);
+  cursor: help;
+}
+
+.card--locked .card__icon {
+  color: rgba(255, 255, 255, 0.16);
+}
+
+.card--locked .card__name {
+  color: rgba(255, 255, 255, 0.34);
+}
+
+.card--locked .card__note {
+  color: #f0c07a;
+  opacity: 1;
+}
+
+/* Нет строителей: обычная, но с предупреждением. */
+.card--no-builders .card__note {
+  color: #f0c07a;
+}
+
+/* Взято в руку. */
+.card.is-held {
+  border-color: #8fe3f1;
+  background: rgba(143, 227, 241, 0.16);
+  box-shadow: 0 0 0 1px rgba(143, 227, 241, 0.5);
 }
 
 /* ------------------------------------------------------------ панель настройки кадра */

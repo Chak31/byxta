@@ -490,12 +490,20 @@ export class PreviewScene {
   }
 
   /** Выбрать вид следующей постройки. */
+  /**
+   * Выбрать вид. Если руки пусты — берём здание в руку: один клик по
+   * карточке должен начинать постановку, а не только менять подсветку.
+   */
   setBuildingKind(kind: BuildingKind) {
     this.nextKind = kind;
+    if (!this.buildMode) return;
     if (this.session && this.session.id === null) {
+      // Уже держим новое здание — просто меняем вид.
       this.session.kind = kind;
       this.updateGhost();
+      return;
     }
+    if (!this.session) this.startNewBuilding();
   }
 
   get buildingKind(): BuildingKind {
@@ -693,11 +701,9 @@ export class PreviewScene {
   setBuildMode(enabled: boolean) {
     this.buildMode = enabled;
     this.setBuildableVisible(enabled);
-    if (!enabled) {
-      this.cancelSession();
-      return;
-    }
-    this.startNewBuilding();
+    // Вход в режим строительства не берёт здание в руку: сначала игрок
+    // выбирает его в панели. Иначе непонятно, что уже выбрано.
+    this.cancelSession();
   }
 
   get isBuildMode(): boolean {

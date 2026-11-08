@@ -20,7 +20,6 @@ import {
   ICON_GOOGLE,
   ICON_LOCK,
   ICON_GEAR,
-  ICON_HAMMER,
   ICON_MAIL,
   ICON_USER,
   ICON_USER_CIRCLE,
@@ -40,9 +39,18 @@ import {
   BUILDING_DEFS,
   BUILDING_KINDS,
   defOf,
+  isUnlocked,
+  maxCountFor,
   shapeCells,
+  type BuildingCategory,
   type BuildingKind,
 } from "@buhta/shared/buildingKinds";
+import {
+  cardStateOf,
+  renderPanel,
+  type PanelState,
+  type PanelTab,
+} from "./buildPanel";
 import { debugPanelWanted, mountDebugPanel, type DebugPanel } from "./debugPanel";
 import { LOGIN_LOOK, applyLook } from "./sceneDefaults";
 import "./app.css";
@@ -794,9 +802,18 @@ function showIslands(): void {
 interface BuildingDto {
   id: string;
   kind: string;
+  level: number;
+  status: "building" | "ready";
   anchorI: number;
   anchorJ: number;
   rot: number;
+  finishesAt: string | null;
+}
+
+interface BuildersDto {
+  used: number;
+  total: number;
+  nextFreeAt: string | null;
 }
 
 function showIsland(islandId: string): void {
@@ -839,87 +856,190 @@ function showIsland(islandId: string): void {
       <button type="button" class="menu__item menu__item--danger" data-act="logout">${ICON_BACK}<span>Выйти</span></button>
     </div>
 
-    <div class="dock" id="dock">
-      <div class="dock__inner">
-        <button type="button" class="dock__btn is-active" id="buildMode" title="Строительство (B)">
-          ${ICON_HAMMER}<span>Строить</span>
-        </button>
-      </div>
-    </div>
-
-    <div class="build-bar" id="buildBar" hidden>
-      <div class="build-bar__kinds" id="buildKinds"></div>
-      <span class="build-bar__hint">Клик — поставить · R — повернуть · Esc — отменить</span>
-      <span class="build-bar__count" id="buildBarCount"></span>
-      <p class="error build-bar__error" id="err"></p>
+    <div class="panel" id="panel" data-state="collapsed">
+      <p class="error panel__error" id="err"></p>
     </div>`;
 
 
-  const buildButton = document.getElementById("buildMode") as HTMLButtonElement;
-  const buildBar = document.getElementById("buildBar") as HTMLDivElement;
-  const buildBarCount = document.getElementById("buildBarCount") as HTMLElement;
-  const buildKinds = document.getElementById("buildKinds") as HTMLElement;
-  const buildCount = document.getElementById("buildCount") as HTMLElement;
+  // --- нижняя панель
+  const panelEl = document.getElementById("panel") as HTMLDivElement;
 
-  const refreshCounts = () => {
-    const stats = scene.stats;
-    const used = scene.buildFootprint();
-    buildCount.textContent = `${scene.buildingCount()} построек`;
-    buildBarCount.textContent = `занято ${used} из ${stats.buildable} клеток`;
+  /** Состояние панели. Перерисовывается целиком при каждом изменении. */
+  const panel: PanelState = {
+    tab: "build",
+    category: "all",
+    items: [],
+    held: null,
+    freeCells: 0,
+    totalCells: 0,
+    noBuilders: false,
+    nextFreeAt: null,
   };
 
-  // --- выбор вида постройки
-  // Названия и размеры берутся из общего конфига: один источник правды.
-  const KIND_NAMES: Record<string, string> = Object.fromEntries(
-    BUILDING_KINDS.map((k) => [k, BUILDING_DEFS[k].name]),
-  );
-  const KIND_CELLS: Record<string, number> = Object.fromEntries(
-    BUILDING_KINDS.map((k) => [k, shapeCells(BUILDING_DEFS[k].shape)]),
-  );
+  /** Ответ сервера по постройкам: что стоит и чем заняты строители. */
+  let serverBuildings: BuildingDto[] = [];
+  let townhallLevel = 1;
 
-  buildKinds.innerHTML = BUILDING_KINDS.map(
-    (k) =>
-      `<button type="button" class="build-bar__kind" data-kind="${k}" title="${KIND_NAMES[k]} · ${KIND_CELLS[k]} кл.">` +
-      `${KIND_NAMES[k]}<i>${KIND_CELLS[k]}</i></button>`,
-  ).join("");
+  /** Уровень ратуши по уже загруженным постройкам. */
+  const townhallLevelOf = (list: BuildingDto[]): number => {
+    const hall = list.find((b) => b.kind === "townhall");
+    return hall?.level && hall.level > 0 ? hall.level : 1;
+  };
 
-  const markKind = () => {
-    buildKinds.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach((b) => {
-      b.classList.toggle("is-on", b.dataset.kind === scene.buildingKind);
+  /** Пересобрать список карточек из конфига и данных сервера. */
+  const rebuildItems = () => {
+    panel.items = BUILDING_KINDS.map((kind) => {
+      const d = BUILDING_DEFS[kind];
+      const built = serverBuildings.filter((b) => b.kind === kind).length;
+      const limit = maxCountFor(kind, townhallLevel);
+      return {
+        kind,
+        name: d.name,
+        cells: shapeCells(d.shape),
+        category: d.category,
+        built,
+        limit: Number.isFinite(limit) ? limit : null,
+        // Декор не строится, а покупается: в панели строительства его нет.
+        unlocked: kind === "decor" ? false : isUnlocked(kind, townhallLevel),
+        unlockAt: d.unlockAt,
+        needsWater: d.needsWater,
+      };
+    });
+
+    const stats = scene.stats;
+    const used = scene.buildFootprint();
+    panel.totalCells = stats.buildable;
+    panel.freeCells = Math.max(0, stats.buildable - used);
+  };
+
+  const drawPanel = () => {
+    rebuildItems();
+    renderPanel(panelEl, panel);
+    bindPanel();
+  };
+
+  /** Обработчики на свежеотрисованную панель. */
+  const bindPanel = () => {
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
+      btn.onclick = () => {
+        const tab = btn.dataset.tab as PanelTab;
+        if (tab === "build") {
+          // Вкладка «Строить» — это вход в режим: руки пусты, карточки открыты.
+          if (!scene.isBuildMode) scene.setBuildMode(true);
+          panel.held = null;
+          openPanel("build");
+          return;
+        }
+        panel.tab = tab;
+        drawPanel();
+      };
+    });
+
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-cat]").forEach((btn) => {
+      btn.onclick = () => {
+        panel.category = btn.dataset.cat as BuildingCategory | "all";
+        drawPanel();
+      };
+    });
+
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
+      btn.onclick = () => {
+        const kind = btn.dataset.card as BuildingKind;
+        const item = panel.items.find((i) => i.kind === kind);
+        if (!item) return;
+        const cs = cardStateOf(item, panel);
+
+        if (cs === "locked") {
+          setError(`${item.name} откроется на ${item.unlockAt} уровне ратуши`);
+          return;
+        }
+        if (cs === "limit") {
+          setError(`${item.name}: все построены`);
+          return;
+        }
+        if (cs === "no-builders") {
+          setError("Все строители заняты, подождите");
+          return;
+        }
+
+        // Взяли здание в руку: включаем режим и ставим вид.
+        if (!scene.isBuildMode) scene.setBuildMode(true);
+        scene.setBuildingKind(kind);
+        panel.held = kind;
+        setError("");
+        drawPanel();
+      };
     });
   };
 
-  buildKinds.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach((b) => {
-    b.onclick = () => {
-      scene.setBuildingKind(b.dataset.kind as BuildingKind);
-      markKind();
-    };
+  /** Открыть панель на нужной вкладке. */
+  const openPanel = (tab: PanelTab) => {
+    panel.tab = tab;
+    panelEl.dataset.state = "open";
+    drawPanel();
+  };
+
+  /** Свернуть до полоски вкладок. */
+  const collapsePanel = () => {
+    panelEl.dataset.state = "collapsed";
+  };
+
+  // «Строить» — первая вкладка панели. Отдельной кнопки в доке больше нет.
+  window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key === "b" || e.key === "B" || e.key === "и" || e.key === "И") {
+      if (panelEl.dataset.state === "open" && panel.tab === "build") {
+        // Повторное нажатие выходит из режима.
+        scene.setBuildMode(false);
+        panel.held = null;
+        collapsePanel();
+        drawPanel();
+      } else {
+        scene.setBuildMode(true);
+        openPanel("build");
+      }
+    }
   });
 
-  /** Подтверждение удаления: сначала спрашиваем, потом убираем. */
-  const confirmRemove = (): boolean => {
-    const id = scene.selectedBuilding();
-    if (!id) return false;
-    const kind = scene.buildingKindOf(id);
-    const name = defOf(kind)?.name ?? "постройку";
-    if (!window.confirm(`Убрать «${name}»? Это нельзя отменить.`)) return false;
-    void persistRemove(id);
-    return true;
-  };
-
-  const persistRemove = async (id: string) => {
-    // Сначала сервер, потом сцена: иначе при отказе постройка исчезнет на экране,
-    // но останется в базе и вернётся после перезагрузки.
-    try {
-      await authed("DELETE", `/me/buildings/${id}`);
-      scene.removeBuilding(id);
-    } catch (err) {
-      setError(errorText(err));
+  // Esc — выйти из режима строительства и свернуть панель.
+  window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key !== "Escape") return;
+    if (scene.isBuildMode) {
+      scene.setBuildMode(false);
+      panel.held = null;
+      collapsePanel();
+      drawPanel();
     }
-    refreshCounts();
+  });
+
+  // Удаление выбранной постройки: Delete или Backspace. С подтверждением.
+  window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && scene.isBuildMode) {
+      if (confirmRemove()) e.preventDefault();
+    }
+  });
+
+  /**
+   * Перечитать постройки с сервера. Сервер — источник правды: после отказа
+   * в переносе или удалении проще спросить заново, чем править догадками.
+   */
+  const reloadBuildings = async () => {
+    try {
+      const data = await authed<{ buildings: BuildingDto[]; builders: BuildersDto }>("GET", "/me/buildings");
+      serverBuildings = data.buildings;
+      townhallLevel = townhallLevelOf(data.buildings);
+      scene.loadBuildings(data.buildings);
+      panel.noBuilders = data.builders.used >= data.builders.total;
+      panel.nextFreeAt = data.builders.nextFreeAt;
+      drawPanel();
+    } catch {
+      /* без сохранённых построек играть можно */
+    }
   };
 
-  /** Сохраняет постановку на сервере; при ошибке откатывает местное изменение. */
+  /** Сохраняет постановку. При отказе убирает здание, которого нет в базе. */
   const persistPlace = async (placed: {
     id: string;
     anchorI: number;
@@ -935,18 +1055,17 @@ function showIsland(islandId: string): void {
         anchorJ: placed.anchorJ,
         rot: placed.rot,
       });
+      // Руки пустеют: следующее здание берут из панели осознанно.
+      panel.held = null;
+      if (scene.isBuildMode) scene.setBuildMode(false);
     } catch (err) {
-      // Сервер отказал — убираем постройку, которой нет в базе.
       scene.removeBuilding(placed.id);
       setError(errorText(err));
     }
-    refreshCounts();
+    await reloadBuildings();
   };
 
-  scene.onBuildingPlaced = persistPlace;
-
-  /** Сохраняет перенос. При отказе возвращает постройку на место, иначе
-   * экран и база разойдутся: игрок видит одно, после перезагрузки — другое. */
+  /** Сохраняет перенос. При отказе перечитывает список с сервера. */
   const persistMove = async (moved: { id: string; anchorI: number; anchorJ: number; rot: number }) => {
     try {
       await authed("PATCH", `/me/buildings/${moved.id}`, {
@@ -955,47 +1074,40 @@ function showIsland(islandId: string): void {
         rot: moved.rot,
       });
     } catch (err) {
-      // Перечитываем список с сервера: он — источник правды, а не наша копия.
-      await reloadBuildings();
       setError(errorText(err));
     }
-    refreshCounts();
+    await reloadBuildings();
   };
 
+  /** Убирает постройку: сначала сервер, потом сцена. */
+  const persistRemove = async (id: string) => {
+    try {
+      await authed("DELETE", `/me/buildings/${id}`);
+      scene.removeBuilding(id);
+    } catch (err) {
+      setError(errorText(err));
+    }
+    await reloadBuildings();
+  };
+
+  /** Подтверждение удаления: сначала спрашиваем, потом убираем. */
+  const confirmRemove = (): boolean => {
+    const id = scene.selectedBuilding();
+    if (!id) return false;
+    const kind = scene.buildingKindOf(id);
+    const name = defOf(kind)?.name ?? "постройку";
+    if (!window.confirm(`Убрать «${name}»? Это нельзя отменить.`)) return false;
+    void persistRemove(id);
+    return true;
+  };
+
+  scene.onBuildingPlaced = persistPlace;
   scene.onBuildingMoved = persistMove;
 
-  /** Перечитать постройки с сервера и показать их в сцене. */
-  const reloadBuildings = async () => {
-    try {
-      const data = await authed<{ buildings: BuildingDto[] }>("GET", "/me/buildings");
-      scene.loadBuildings(data.buildings);
-    } catch {
-      /* без сохранённых построек играть можно */
-    }
-  };
-
-  buildButton.onclick = () => {
-    const on = !scene.isBuildMode;
-    scene.setBuildMode(on);
-    buildButton.classList.toggle("is-active", on);
-    buildButton.querySelector("span")!.textContent = on ? "Готово" : "Строить";
-    buildBar.hidden = !on;
-    refreshCounts();
-  };
-
-  // Удаление выбранной постройки: Delete или Backspace. С подтверждением.
-  window.addEventListener("keydown", (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if ((e.key === "Delete" || e.key === "Backspace") && scene.isBuildMode) {
-      if (confirmRemove()) e.preventDefault();
-    }
-  });
-
-  // «B» — тот же переключатель, что и кнопка внизу.
-  window.addEventListener("keydown", (e) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key === "b" || e.key === "B" || e.key === "и" || e.key === "И") buildButton.click();
-  });
+  // Загрузка при входе в игру.
+  void (async () => {
+    await reloadBuildings();
+  })();
 
   // --- меню
   const menu = document.getElementById("gameMenu") as HTMLDivElement;
@@ -1093,10 +1205,6 @@ function showIsland(islandId: string): void {
     }
   })();
 
-  void (async () => {
-    await reloadBuildings();
-    refreshCounts();
-  })();
 }
 
 /** Мой профиль: что видно о себе. Пока только чтение. */
