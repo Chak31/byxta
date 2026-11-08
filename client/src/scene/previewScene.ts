@@ -35,7 +35,8 @@ import { advanceClock, lunarDaysUntil, moonAt, sunAt } from "@buhta/shared/gamet
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
-import { heightOf, shapeCells, shapeOf, type BuildingKind } from "@buhta/shared/buildingKinds";
+import { heightOf, shapeCells, shapeOf, defOf, type BuildingKind } from "@buhta/shared/buildingKinds";
+import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
 
@@ -75,6 +76,20 @@ export class PreviewScene {
   private buildingMat: StandardMaterial | null = null;
   private ghost: Mesh | null = null;
   private ghostMats: { ok: StandardMaterial; bad: StandardMaterial } | null = null;
+  /** Клетки острова, которые можно застроить. Пересчитывается при смене острова. */
+  private buildableCache: Set<string> | null = null;
+  /** Перетаскивание: нажали на здании и ещё не сдвинули дальше порога. */
+  private dragStart: { x: number; y: number; id: string } | null = null;
+  /** Порог в пикселях: меньше — это клик, а не перетаскивание. */
+  private static readonly DRAG_PX = 6;
+  /** Почему призрак сейчас красный. null — можно. Читает панель для подсказки. */
+  lastProblem: SitingProblem = null;
+  /** Колбэк: причина изменилась (для подсказки в панели). */
+  onProblemChanged?: (p: SitingProblem) => void;
+  /** Текст причины для игрока. */
+  static problemText(p: SitingProblem): string {
+    return p === null ? "" : SITING_TEXT[p];
+  }
   private session: { id: string | null; anchor: Cell | null; rot: Rotation; kind: BuildingKind } | null = null;
   /** Вид каждой постройки: нужен, чтобы нарисовать её правильного размера. */
   private readonly buildingKinds = new Map<string, BuildingKind>();
@@ -210,8 +225,18 @@ export class PreviewScene {
 
     this.buildGhost();
     this.scene.onPointerObservable.add((info) => {
-      if (info.type === PointerEventTypes.POINTERMOVE && this.buildMode) this.updateGhost();
+      if (info.type === PointerEventTypes.POINTERMOVE && this.buildMode) {
+        // Начинаем тащить, когда курсор ушёл дальше порога от нажатия.
+        const d = this.dragStart;
+        if (d && !this.session) {
+          const moved = Math.hypot(this.scene.pointerX - d.x, this.scene.pointerY - d.y);
+          if (moved >= PreviewScene.DRAG_PX) this.beginDrag(d.id);
+        }
+        this.updateGhost();
+      }
       else if (info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 2) this.cancelSession();
+      else if (info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 0) this.onPointerDown();
+      else if (info.type === PointerEventTypes.POINTERUP && (info.event as PointerEvent).button === 0) this.onPointerUp();
       else if (info.type === PointerEventTypes.POINTERTAP && (info.event as PointerEvent).button === 0) this.onTap();
     });
     window.addEventListener("keydown", (e) => {
@@ -367,6 +392,7 @@ export class PreviewScene {
 
   setIsland(id: string) {
     this.island = getIsland(id);
+    this.buildableCache = null;
     this.clearBuildings();
     this.applyTerrain();
     this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
@@ -586,6 +612,43 @@ export class PreviewScene {
     this.ghost?.setEnabled(false);
   }
 
+  /** Начать перетаскивание здания: прячем его и ведём призрак. */
+  private beginDrag(id: string) {
+    const p = this.layout.get(id);
+    if (!p) return;
+    this.session = { id, anchor: p.anchor, rot: p.rot, kind: this.buildingKinds.get(id) ?? "townhall" };
+    this.buildingMeshes.get(id)?.setEnabled(false);
+    this.updateGhost();
+  }
+
+  /** Нажатие: если под курсором готовое здание в режиме строительства — готовимся тащить. */
+  private onPointerDown() {
+    if (!this.buildMode || this.session) return;
+    const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
+    if (!pick?.hit || !pick.pickedMesh) return;
+    const id = pick.pickedMesh.name.slice(BUILDING_PREFIX.length);
+    if (!this.layout.get(id)) return;
+    this.dragStart = { x: this.scene.pointerX, y: this.scene.pointerY, id };
+  }
+
+  /** Отпускание: если тащили — ставим на место под курсором или возвращаем. */
+  private onPointerUp() {
+    const d = this.dragStart;
+    this.dragStart = null;
+    if (!d || !this.buildMode) return;
+    // Короткий тап без сдвига — это обычный клик (onTap), а не перетаскивание.
+    const moved = Math.hypot(this.scene.pointerX - d.x, this.scene.pointerY - d.y);
+    if (moved < PreviewScene.DRAG_PX) return;
+    if (!this.session || this.session.id !== d.id) return;
+    const cell = this.session.anchor;
+    if (cell && this.lastProblem === null) {
+      this.commitSession();
+    } else {
+      // Отпустили мимо острова или нельзя — здание возвращается на место.
+      this.cancelSession();
+    }
+  }
+
   private rotateSession() {
     if (!this.session) return;
     this.session.rot = (((this.session.rot + 1) % 4) as Rotation);
@@ -658,6 +721,12 @@ export class PreviewScene {
     this.ghost.setEnabled(false);
   }
 
+  /** Клетки под застройку на текущем острове (кэш). */
+  private buildable(): Set<string> {
+    if (!this.buildableCache) this.buildableCache = buildableSetOf(this.size, this.island);
+    return this.buildableCache;
+  }
+
   private pickCell(): Cell | null {
     const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m === this.terrainMesh);
     if (!pick?.hit || !pick.pickedPoint) return null;
@@ -673,14 +742,26 @@ export class PreviewScene {
       return;
     }
     const kind = this.session.kind;
-    const valid = this.layout.canPlace(
-      cell,
-      this.session.rot,
-      this.size,
-      this.island,
-      shapeOf(kind),
-      this.session.id ?? undefined,
-    );
+    const def = defOf(kind);
+    // Правила острова (вода, край, склон) — те же, что на сервере.
+    const problem = sitingProblem({
+      anchor: cell,
+      rot: this.session.rot,
+      shape: shapeOf(kind),
+      needsWater: def?.needsWater ?? false,
+      size: this.size,
+      buildable: this.buildable(),
+    });
+    // Занятость — отдельно: её знает раскладка.
+    const occupied =
+      problem === null &&
+      !this.layout.canPlace(cell, this.session.rot, this.size, this.island, shapeOf(kind), this.session.id ?? undefined);
+    const finalProblem: SitingProblem = problem ?? (occupied ? "occupied" : null);
+    if (finalProblem !== this.lastProblem) {
+      this.lastProblem = finalProblem;
+      this.onProblemChanged?.(finalProblem);
+    }
+    const valid = finalProblem === null;
     this.ghost.material = valid ? this.ghostMats.ok : this.ghostMats.bad;
     // Форма призрака должна совпадать с формой будущей постройки.
     const dims = meshDims(kind);

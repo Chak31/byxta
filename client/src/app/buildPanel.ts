@@ -1,3 +1,4 @@
+import { SITING_TEXT } from "@buhta/shared/siting";
 import {
   BUILDING_DEFS,
   defOf,
@@ -41,6 +42,8 @@ export interface PanelState {
   tab: PanelTab;
   category: BuildingCategory | "all";
   items: PanelItem[];
+  /** Почему призрак красный сейчас. null — можно ставить. */
+  problem: import("@buhta/shared/siting").SitingProblem;
   /** Вид, взятый в руку. null — руки пусты. */
   held: BuildingKind | null;
   /** Свободных клеток на острове. */
@@ -237,6 +240,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       <span class="panel__free">свободно ${state.freeCells} из ${state.totalCells} клеток</span>
       ${builderHint}
       ${holdHint}
+      <span class="panel__problem">${state.problem ? esc(SITING_TEXT[state.problem]) : ""}</span>
       ${doneButton}
     </div>`;
 }

@@ -870,6 +870,7 @@ function showIsland(islandId: string): void {
     category: "all",
     items: [],
     held: null,
+    problem: null,
     freeCells: 0,
     totalCells: 0,
     noBuilders: false,
@@ -1219,6 +1220,15 @@ function showIsland(islandId: string): void {
   };
 
   scene.onBuildingPlaced = persistPlace;
+
+  // Причина красного призрака — в подвале панели, одной строкой.
+  const PREVIEW_TEXT = (p: NonNullable<PanelState["problem"]>) => PreviewScene.problemText(p);
+  scene.onProblemChanged = (problem) => {
+    panel.problem = problem;
+    // Перерисовываем только подвал, чтобы не сбивать карточки и прокрутку.
+    const foot = panelEl.querySelector<HTMLElement>(".panel__problem");
+    if (foot) foot.textContent = problem ? PREVIEW_TEXT(problem) : "";
+  };
   scene.onBuildingMoved = persistMove;
 
   // Загрузка при входе в игру.

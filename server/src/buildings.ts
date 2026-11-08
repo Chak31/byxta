@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { getIsland, isCellBuildable } from "@buhta/shared/island";
-import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
+import { getIsland } from "@buhta/shared/island";
+import { Layout, type Rotation } from "@buhta/shared/placement";
 import {
   BUILDING_KINDS,
   buildSeconds,
@@ -15,6 +15,7 @@ import {
   type Resource,
 } from "@buhta/shared/buildingKinds";
 import type { Cell } from "@buhta/shared/build";
+import { buildableSetOf, touchesWater } from "@buhta/shared/siting";
 import type { Db } from "./db";
 import { buildings, builders, resources, users } from "./schema";
 
@@ -172,43 +173,6 @@ export function createBuildService(db: Db) {
     if (!inside) throw new BuildError(400, "out_of_bounds");
   }
 
-  /** Клетки, которые вообще можно застроить на этом острове. */
-  function buildableSet(islandId: string): Set<string> {
-    const spec = getIsland(islandId);
-    const set = new Set<string>();
-    for (let j = 0; j < ISLAND_SIZE; j++) {
-      for (let i = 0; i < ISLAND_SIZE; i++) {
-        if (isCellBuildable(i, j, ISLAND_SIZE, spec)) set.add(`${i},${j}`);
-      }
-    }
-    return set;
-  }
-
-  /**
-   * Стоит ли форма у воды: хотя бы одна клетка формы граничит с водой
-   * стороной. Угол не считается — иначе причал встанет наискосок от моря.
-   */
-  function touchesWater(anchor: Cell, rot: Rotation, shape: ReturnType<typeof shapeOf>, buildable: Set<string>): boolean {
-    const cells = footprintCells(anchor, rot, shape);
-    for (const c of cells) {
-      for (const [di, dj] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ]) {
-        const ni = c.i + di;
-        const nj = c.j + dj;
-        const inBounds = ni >= 0 && nj >= 0 && ni < ISLAND_SIZE && nj < ISLAND_SIZE;
-        // За границей острова — открытое море.
-        if (!inBounds) return true;
-        // Внутри острова, но не под застройку — вода или склон.
-        if (!buildable.has(`${ni},${nj}`)) return true;
-      }
-    }
-    return false;
-  }
-
   return {
     async list(userId: string): Promise<{ buildings: BuildingRecord[]; builders: BuilderState }> {
       await settleFinished(userId);
@@ -261,9 +225,9 @@ export function createBuildService(db: Db) {
         throw new BuildError(409, "limit_reached");
       }
 
-      const buildable = buildableSet(islandId);
+      const buildable = buildableSetOf(ISLAND_SIZE, getIsland(islandId));
       const anchor = { i: input.anchorI, j: input.anchorJ };
-      if (d.needsWater && !touchesWater(anchor, input.rot, d.shape, buildable)) {
+      if (d.needsWater && !touchesWater(anchor, input.rot, d.shape, ISLAND_SIZE, buildable)) {
         throw new BuildError(409, "needs_water");
       }
 
@@ -320,8 +284,8 @@ export function createBuildService(db: Db) {
       if (!existing) throw new BuildError(404, "building_not_found");
 
       const d = defOf(existing.kind);
-      const buildable = buildableSet(islandId);
-      if (d?.needsWater && !touchesWater({ i: input.anchorI, j: input.anchorJ }, input.rot, d.shape, buildable)) {
+      const buildable = buildableSetOf(ISLAND_SIZE, getIsland(islandId));
+      if (d?.needsWater && !touchesWater({ i: input.anchorI, j: input.anchorJ }, input.rot, d.shape, ISLAND_SIZE, buildable)) {
         throw new BuildError(409, "needs_water");
       }
 
