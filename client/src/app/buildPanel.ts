@@ -38,6 +38,20 @@ export interface PanelItem {
   needsWater: boolean;
 }
 
+/** Экран исследований: ветки, ступени и состояние каждой. */
+export interface ResearchView {
+  unlocked: boolean;
+  townhallLevel: number;
+  branches: Array<{
+    id: string;
+    name: string;
+    bought: number;
+    steps: Array<{ step: number; text: string; active: boolean; gold: number; state: "bought" | "next" | "locked" }>;
+  }>;
+  /** Золото игрока — чтобы сразу показать, хватает ли на следующую ступень. */
+  gold: number;
+}
+
 export interface SelectedInfo {
   id: string;
   name: string;
@@ -48,6 +62,8 @@ export interface SelectedInfo {
   nextCost: Partial<Record<string, number>>;
   nextSeconds: number;
   canUpgrade: boolean;
+  /** Ратуша: из её панели открываются исследования. */
+  isTownhall: boolean;
 }
 
 export interface PanelState {
@@ -56,6 +72,8 @@ export interface PanelState {
   tab: PanelTab;
   category: BuildingCategory | "all";
   items: PanelItem[];
+  /** Экран исследований: открыт ли и что в нём. null — закрыт. */
+  research: ResearchView | null;
   /** Почему призрак красный сейчас. null — можно ставить. */
   problem: import("@buhta/shared/siting").SitingProblem;
   /** Вид, взятый в руку. null — руки пусты. */
@@ -194,6 +212,39 @@ function ownedDecorHtml(list: PanelState["decor"]): string {
 
 /**
  * Размётка панели.
+/** Экран исследований поверх панели: три ветки, ступени по порядку. */
+export function researchHtml(view: ResearchView): string {
+  const body = view.unlocked
+    ? view.branches
+        .map((b) => {
+          const next = b.steps.find((st) => st.state === "next");
+          const btn = next
+            ? `<button type="button" class="research__buy" data-research="${b.id}" ${view.gold >= next.gold ? "" : "disabled"}>
+                 ${next.step} ступень · ${next.gold} золота${view.gold >= next.gold ? "" : " (не хватает)"}
+               </button>`
+            : `<span class="research__done">все ступени открыты</span>`;
+          const rows = b.steps
+            .map((st) => {
+              const mark = st.state === "bought" ? "✓" : st.state === "next" ? "›" : "·";
+              const note = st.active ? "" : ` <i class="research__wait">ждёт системы</i>`;
+              return `<li class="research__step research__step--${st.state}"><b>${mark}</b> ${esc(st.text)}${note}</li>`;
+            })
+            .join("");
+          return `<section class="research__branch">
+            <h4>${esc(b.name)} <span>${b.bought}/5</span></h4>
+            <ul>${rows}</ul>
+            ${btn}
+          </section>`;
+        })
+        .join("")
+    : `<p class="research__lock">Исследования открываются на 5-м уровне ратуши. Сейчас: ${view.townhallLevel}.</p>`;
+  return `<div class="research" role="dialog" aria-label="Исследования">
+    <div class="research__head"><span>Исследования</span>
+      <button type="button" class="panel__close" data-act="research-close" title="Закрыть">×</button></div>
+    <div class="research__body">${body}</div>
+  </div>`;
+}
+
 /**
  * Разметка панели. Собирается целиком и подставляется в контейнер.
  * Обработчики вешаются после вставки — так проще, чем делегирование
@@ -253,6 +304,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
         (si.canUpgrade
           ? `<button type="button" class="panel__upgrade" data-act="upgrade">Улучшить до ${si.level + 1} · ${Object.entries(si.nextCost).map(([k, v]) => `${v} ${RES_NAME[k] ?? k}`).join(" ")} · ${Math.round(si.nextSeconds / 60)} мин</button>`
           : "") +
+        (si.isTownhall ? `<button type="button" class="panel__upgrade" data-act="research">Исследования</button>` : "") +
         `<button type="button" class="panel__close" data-act="close-building" title="Закрыть">×</button>`
     : "";
   const buildingHint = state.building
@@ -270,6 +322,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   container.dataset.state = state.open ? "open" : "collapsed";
 
   container.innerHTML = `
+    ${state.research ? researchHtml(state.research) : ""}
     <div class="panel__tabs">${tabs}</div>
     ${cats}
     <div class="panel__cards" data-cards>${cards}</div>

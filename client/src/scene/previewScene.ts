@@ -38,6 +38,7 @@ import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
 import { heightOf, shapeCells, shapeOf, defOf, isDecor, type BuildingKind } from "@buhta/shared/buildingKinds";
+import { DEFENSE_RANGE } from "@buhta/shared/research";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
@@ -89,11 +90,55 @@ export class PreviewScene {
   /** Курсор над панелью строительства — подсветить её. Вызывается при движении. */
   onPanelHover?: (over: boolean) => void;
 
+  /** Круг дальности выбранного оборонного здания. */
+  private rangeDisc: Mesh | null = null;
+
+  /** Показать круг дальности у здания (или убрать, если id пуст или не оборона). */
+  showRange(id: string | null) {
+    this.rangeDisc?.dispose();
+    this.rangeDisc = null;
+    if (!id) return;
+    const kind = this.buildingKinds.get(id);
+    const range = kind ? DEFENSE_RANGE[kind] : undefined;
+    const p = this.layout.get(id);
+    if (!range || !p) return;
+
+    const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
+    disc.rotation.x = Math.PI / 2;
+    // Центр круга — центр здания, чуть над землёй, чтобы не мерцал.
+    const c = this.centerOf(p.anchor, p.rot, kind ?? "townhall");
+    disc.position.set(c.x, this.plateau + 0.03, c.z);
+    const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
+    mat.diffuseColor = Color3.FromHexString("#E0604F");
+    mat.emissiveColor = Color3.FromHexString("#E0604F").scale(0.25);
+    mat.alpha = 0.16;
+    mat.specularColor = Color3.Black();
+    mat.backFaceCulling = false;
+    disc.material = mat;
+    disc.isPickable = false;
+    this.rangeDisc = disc;
+  }
+
+  /** Центр здания в мировых координатах (как у placeMesh). */
+  private centerOf(anchor: Cell, rot: Rotation, kind: string): { x: number; z: number } {
+    const half = this.size / 2;
+    const cells = footprintCells(anchor, rot, shapeOf(kind));
+    let x = 0;
+    let z = 0;
+    for (const c of cells) {
+      x += c.i + 0.5 - half;
+      z += c.j + 0.5 - half;
+    }
+    return { x: x / cells.length, z: z / cells.length };
+  }
+
   /** Выбор готового здания вне режима строительства: панель здания. */
   onBuildingPick?: (id: string | null) => void;
 
   /** Перетаскивание: нажали на здании и ещё не сдвинули дальше порога. */
   private dragStart: { x: number; y: number; id: string } | null = null;
+  /** Подсвечена ли панель сейчас (чтобы не дёргать DOM каждый кадр). */
+  private panelHover = false;
   /** Исходная чувствительность камеры, чтобы вернуть после жеста. */
   private cameraSens = { x: 1000, y: 1000 };
   /** Порог в пикселях: меньше — это клик, а не перетаскивание. */
@@ -251,8 +296,13 @@ export class PreviewScene {
         }
         this.updateGhost();
         // Подсвечиваем панель, если тянем декор и курсор над ней.
-        if (this.session?.id && isDecor(this.buildingKinds.get(this.session.id) ?? "")) {
-          this.onPanelHover?.(this.isOverPanel(this.scene.pointerX, this.scene.pointerY));
+        const heldId = this.session?.id ?? d?.id ?? null;
+        if (heldId && isDecor(this.kindOf(heldId) ?? "")) {
+          const over = this.isOverPanel(this.scene.pointerX, this.scene.pointerY);
+          if (over !== this.panelHover) {
+            this.panelHover = over;
+            this.onPanelHover?.(over);
+          }
         }
       }
       else if (info.type === PointerEventTypes.POINTERDOWN && (info.event as PointerEvent).button === 2) this.cancelSession();
@@ -573,6 +623,11 @@ export class PreviewScene {
     if (!this.session) this.startNewBuilding();
   }
 
+  /** Вид здания по id: нужно панели и проверкам, что за меш под курсором. */
+  kindOf(id: string): BuildingKind | null {
+    return this.buildingKinds.get(id) ?? null;
+  }
+
   get buildingKind(): BuildingKind {
     return this.nextKind;
   }
@@ -610,13 +665,7 @@ export class PreviewScene {
   }
 
   private onTap() {
-    if (!this.buildMode) {
-      // Вне режима строительства клик по зданию — выбрать его для панели здания.
-      const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
-      const id = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name.slice(BUILDING_PREFIX.length) : null;
-      this.onBuildingPick?.(id);
-      return;
-    }
+    if (!this.buildMode) return;
     if (this.session) {
       this.commitSession();
       return;
@@ -684,7 +733,10 @@ export class PreviewScene {
 
   /** Нажатие: если под курсором готовое здание в режиме строительства — готовимся тащить. */
   private onPointerDown() {
-    if (!this.buildMode) return;
+    if (!this.buildMode) {
+      this.pickBuildingAtPress();
+      return;
+    }
     // Уже тащим или переносим другое здание — второй жест не начинаем.
     if (this.session?.id) return;
     const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
@@ -698,25 +750,37 @@ export class PreviewScene {
     this.lockCameraRotate(true);
   }
 
+  /**
+   * Нажатие вне режима строительства: выбор здания и круг дальности.
+   * Работает и по пустой земле — там POINTERTAP не приходит, а снять выбор надо.
+   */
+  private pickBuildingAtPress() {
+    const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
+    const id = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name.slice(BUILDING_PREFIX.length) : null;
+    this.showRange(id);
+    this.onBuildingPick?.(id);
+  }
+
   /** Отпускание: если тащили — ставим на место под курсором или возвращаем. */
   private onPointerUp() {
     const d = this.dragStart;
     this.dragStart = null;
     this.lockCameraRotate(false);
+    this.panelHover = false;
+    this.onPanelHover?.(false);
     if (!d || !this.buildMode) return;
-    // Короткий тап без сдвига — это обычный клик (onTap), а не перетаскивание.
+    // Декор, отпущенный над панелью, уходит на хранение — независимо от того,
+    // успела ли начаться сессия перетаскивания.
     const moved = Math.hypot(this.scene.pointerX - d.x, this.scene.pointerY - d.y);
     if (moved < PreviewScene.DRAG_PX) return;
-    if (!this.session || this.session.id !== d.id) return;
-    // Декор, отпущенный над панелью, уходит на хранение, а не ставится на остров.
     const overPanel = this.isOverPanel(this.scene.pointerX, this.scene.pointerY);
-    if (overPanel && isDecor(this.buildingKinds.get(d.id) ?? "")) {
-      const id = d.id;
+    if (overPanel && isDecor(this.kindOf(d.id) ?? "")) {
       this.cancelSession();
       this.onPanelHover?.(false);
-      this.onDropToPanel?.(id);
+      this.onDropToPanel?.(d.id);
       return;
     }
+    if (!this.session || this.session.id !== d.id) return;
     const cell = this.session.anchor;
     if (cell && this.lastProblem === null) {
       this.commitSession();

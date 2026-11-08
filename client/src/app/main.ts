@@ -53,6 +53,7 @@ import {
   renderPanel,
   untilText,
   type PanelState,
+  type ResearchView,
   type PanelTab,
 } from "./buildPanel";
 import { debugPanelWanted, mountDebugPanel, type DebugPanel } from "./debugPanel";
@@ -894,6 +895,7 @@ function showIsland(islandId: string): void {
     building: null,
     selected: null,
     selectedInfo: null,
+    research: null,
     buildMode: false,
     resources: {},
     storageLimit: 0,
@@ -999,6 +1001,16 @@ function showIsland(islandId: string): void {
     panelEl.querySelector<HTMLButtonElement>('[data-act="upgrade"]')?.addEventListener("click", () => {
       void upgradeSelected();
     });
+    panelEl.querySelector<HTMLButtonElement>('[data-act="research"]')?.addEventListener("click", () => {
+      void openResearch();
+    });
+    panelEl.querySelector<HTMLButtonElement>('[data-act="research-close"]')?.addEventListener("click", () => {
+      panel.research = null;
+      drawPanel();
+    });
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-research]").forEach((btn) => {
+      btn.onclick = () => void buyResearch(btn.dataset.research!);
+    });
     panelEl.querySelector<HTMLButtonElement>('[data-act="close-building"]')?.addEventListener("click", () => {
       panel.selected = null;
       drawPanel();
@@ -1102,19 +1114,28 @@ function showIsland(islandId: string): void {
    * и панель раскрыта. Смена вкладки и сворачивание выключают его.
    * Единая точка правды: всё остальное вызывает эту функцию.
    */
+  // Режим строительства — отдельный флаг, а не «открыта вкладка Строить».
+  // Иначе выбор здания (он раскрывает панель) включал бы режим сам собой.
+  let buildWanted = false;
+
   const syncBuildMode = () => {
-    const on = panel.open && panel.tab === "build";
+    const on = buildWanted && panel.open && panel.tab === "build";
     scene.setBuildMode(on);
     panel.buildMode = on;
-    if (!on) panel.held = null;
+    if (!on) {
+      buildWanted = false;
+      panel.held = null;
+    }
   };
   const enterBuildMode = () => {
+    buildWanted = true;
     panel.tab = "build";
     panel.open = true;
     syncBuildMode();
     drawPanel();
   };
   const exitBuildMode = () => {
+    buildWanted = false;
     panel.held = null;
     scene.setBuildMode(false);
     panel.buildMode = false;
@@ -1266,7 +1287,32 @@ function showIsland(islandId: string): void {
       nextCost: cost,
       nextSeconds: canNext ? buildSeconds(b.kind as BuildingKind, next) : 0,
       canUpgrade: canNext,
+      isTownhall: b.kind === "townhall",
     };
+  };
+
+  /** Загрузить состояние исследований и открыть экран. */
+  const openResearch = async () => {
+    try {
+      const view = await authed<ResearchView>("GET", "/me/research");
+      panel.research = { ...view, gold: panel.gold };
+      setError("");
+    } catch (err) {
+      setError(errorText(err));
+    }
+    drawPanel();
+  };
+
+  /** Купить следующую ступень ветки; сервер проверит порядок, уровень ратуши и золото. */
+  const buyResearch = async (branch: string) => {
+    try {
+      await authed("POST", `/me/research/${branch}`);
+      setError("");
+    } catch (err) {
+      setError(errorText(err));
+    }
+    await reloadPlayer();
+    await openResearch();
   };
 
   /** Улучшить выбранное здание на один уровень: сервер проверит строителя и ресурсы. */
@@ -1356,6 +1402,9 @@ function showIsland(islandId: string): void {
   // Выбор готового здания вне режима строительства — панель здания в подвале.
   scene.onBuildingPick = (id) => {
     panel.selected = id;
+    // Панель здания живёт в подвале раскрытой панели: выбор здания раскрывает её.
+    // Свернуть обратно может только стрелка.
+    if (id) panel.open = true;
     drawPanel();
   };
 

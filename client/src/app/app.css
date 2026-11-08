@@ -2028,3 +2028,111 @@ input[type="text"]:focus {
     display: none;
   }
 }
+
+/* --- экран исследований: поверх панели строительства */
+
+.research {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  max-height: 340px;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgba(10, 28, 43, 0.97), rgba(7, 20, 33, 0.98));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  z-index: 31;
+  overflow: hidden;
+}
+
+.research__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--line);
+}
+
+.research__body {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 14px;
+  overflow-y: auto;
+}
+
+.research__branch h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.research__branch h4 span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.research__branch ul {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.research__step {
+  font-size: 12px;
+  line-height: 1.3;
+  color: #cfe4ee;
+}
+
+.research__step--locked {
+  opacity: 0.5;
+}
+
+.research__step--next {
+  color: #8fe3f1;
+}
+
+.research__step--bought b {
+  color: #9fe8c0;
+}
+
+.research__wait {
+  color: #f0c07a;
+  font-style: normal;
+  font-size: 11px;
+}
+
+.research__buy {
+  width: 100%;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: #06202c;
+  background: linear-gradient(180deg, #8fe3f1, #4fc0d6);
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.research__buy:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.research__done,
+.research__lock {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* --- круг дальности: только в мире, стилей DOM нет */
+
+/* --- панель здания: кнопка «Исследования» рядом с «Улучшить» */
+.panel__upgrade + .panel__upgrade {
+  margin-left: 6px;
+}

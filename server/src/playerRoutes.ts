@@ -8,7 +8,15 @@ import {
   type DecorKind,
 } from "@buhta/shared/buildingKinds";
 import type { Db } from "./db";
-import { buildings, builders, decorInventory, resources } from "./schema";
+import { buildings, builders, decorInventory, research, resources } from "./schema";
+import {
+  RESEARCH_BRANCHES,
+  RESEARCH_BRANCHES_DEF,
+  RESEARCH_UNLOCK_TOWNHALL,
+  nextStep,
+  storageLimitBonus,
+  type ResearchBranch,
+} from "@buhta/shared/research";
 
 /**
  * Ресурсы, строители и магазин декора.
@@ -69,7 +77,81 @@ export function createPlayerService(db: Db) {
     });
   }
 
+  /** Сколько ступеней ветки уже куплено. */
+  async function boughtSteps(userId: string, branch: ResearchBranch): Promise<number> {
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(research)
+      .where(and(eq(research.userId, userId), eq(research.branch, branch)));
+    return row?.n ?? 0;
+  }
+
+  /** Уровень ратуши игрока: исследования открываются только с 5-го. */
+  async function hallLevel(userId: string): Promise<number> {
+    const [hall] = await db
+      .select({ level: buildings.level })
+      .from(buildings)
+      .where(and(eq(buildings.userId, userId), eq(buildings.kind, "townhall")))
+      .limit(1);
+    return hall?.level ?? 0;
+  }
+
   return {
+    /** Экран исследований: ветки, сколько куплено, что откроется дальше. */
+    async researchState(userId: string) {
+      const level = await hallLevel(userId);
+      const branches = [] as Array<{
+        id: ResearchBranch;
+        name: string;
+        bought: number;
+        steps: Array<{ step: number; text: string; active: boolean; gold: number; state: "bought" | "next" | "locked" }>;
+      }>;
+      for (const id of RESEARCH_BRANCHES) {
+        const def = RESEARCH_BRANCHES_DEF[id];
+        const bought = await boughtSteps(userId, id);
+        const next = nextStep(bought);
+        branches.push({
+          id,
+          name: def.name,
+          bought,
+          steps: def.steps.map((s) => ({
+            step: s.step,
+            text: s.text,
+            active: s.active,
+            gold: s.gold,
+            state: s.step <= bought ? "bought" : s.step === next ? "next" : "locked",
+          })),
+        });
+      }
+      return { unlocked: level >= RESEARCH_UNLOCK_TOWNHALL, townhallLevel: level, branches };
+    },
+
+    /** Купить следующую ступень ветки. Порядок строгий: нельзя перескочить. */
+    async buyResearch(userId: string, branch: string): Promise<{ error?: string; bought?: number }> {
+      if (!(RESEARCH_BRANCHES as readonly string[]).includes(branch)) return { error: "unknown_branch" };
+      const id = branch as ResearchBranch;
+      if ((await hallLevel(userId)) < RESEARCH_UNLOCK_TOWNHALL) return { error: "research_locked" };
+
+      const bought = await boughtSteps(userId, id);
+      const next = nextStep(bought);
+      if (next === null) return { error: "branch_complete" };
+      const step = RESEARCH_BRANCHES_DEF[id].steps[next - 1]!;
+
+      // Списание и запись — одной транзакцией: без неё две покупки могут пройти по одному золоту.
+      try {
+        await db.transaction(async (tx) => {
+          const [res] = await tx.select().from(resources).where(eq(resources.userId, userId)).limit(1);
+          if (!res || res.gold < step.gold) throw new Error("not_enough_gold");
+          await tx.update(resources).set({ gold: sql`${resources.gold} - ${step.gold}` }).where(eq(resources.userId, userId));
+          await tx.insert(research).values({ userId, branch: id, step: next });
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message === "not_enough_gold") return { error: "not_enough_gold" };
+        throw err;
+      }
+      return { bought: next };
+    },
+
     async me(userId: string) {
       const res = await ensureResources(userId);
 
@@ -81,7 +163,8 @@ export function createPlayerService(db: Db) {
         .where(and(eq(buildings.userId, userId), eq(buildings.kind, "warehouse")))
         .limit(1);
       const level = warehouse?.level && warehouse.level > 0 ? warehouse.level : 1;
-      const limit = storageLimit(level);
+      const storageBought = await boughtSteps(userId, "storage");
+      const limit = Math.round(storageLimit(level) * storageLimitBonus(storageBought));
 
       return {
         resources: {
@@ -172,6 +255,25 @@ export function registerPlayerRoutes(app: FastifyInstance, deps: Deps, service: 
     const userId = await currentUserId(req.headers.authorization);
     return await service.me(userId);
   });
+
+  app.get("/me/research", async (req) => {
+    const userId = await currentUserId(req.headers.authorization);
+    return service.researchState(userId);
+  });
+
+  app.post<{ Params: { branch: string } }>(
+    "/me/research/:branch",
+    { schema: { params: { type: "object", required: ["branch"], properties: { branch: { type: "string", minLength: 1, maxLength: 32 } } } } },
+    async (req, reply) => {
+      const userId = await currentUserId(req.headers.authorization);
+      const result = await service.buyResearch(userId, req.params.branch);
+      if (result.error) {
+        const code = result.error === "not_enough_gold" ? 402 : result.error === "research_locked" ? 403 : 409;
+        return reply.code(code).send({ error: result.error });
+      }
+      return result;
+    },
+  );
 
   app.get("/me/shop", async (req) => {
     const userId = await currentUserId(req.headers.authorization);
