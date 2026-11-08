@@ -141,7 +141,8 @@ describe("список и каталог", () => {
     const res = await call("GET", "/me/buildings/catalog", p.token);
     expect(res.statusCode).toBe(200);
     const items = (res.json() as { items: Array<Record<string, unknown>> }).items;
-    expect(items.length).toBe(12);
+    // 11 обычных зданий и 3 вида декора.
+    expect(items.length).toBe(14);
     const hall = items.find((i) => i.kind === "townhall")!;
     expect(hall.unlocked).toBe(true);
     expect(hall.limit).toBe(1);
@@ -155,7 +156,7 @@ describe("список и каталог", () => {
     };
     // Декор не строится на острове, а покупается в магазине — исключаем.
     const open = body.items
-      .filter((i) => i.unlocked && i.kind !== "decor")
+      .filter((i) => i.unlocked && !i.kind.startsWith("decor_"))
       .map((i) => i.kind);
     expect(open.sort()).toEqual(["townhall", "warehouse"]);
   });

@@ -57,6 +57,13 @@
       "when": 1794100001000,
       "tag": "0007_building_levels",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794100002000,
+      "tag": "0008_decor_kinds",
+      "breakpoints": true
     }
   ]
 }

@@ -22,7 +22,9 @@ export const BUILDING_KINDS = [
   "mortar",
   "fort",
   "admiralty",
-  "decor",
+  "decor_palm",
+  "decor_statue",
+  "decor_fountain",
 ] as const;
 
 export type BuildingKind = (typeof BUILDING_KINDS)[number];
@@ -114,7 +116,9 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   mortar: def("mortar", "Мортира", { along: 2, across: 2 }, 1.9, 15, 7, "defense"),
   admiralty: def("admiralty", "Адмиралтейство", { along: 2, across: 2 }, 2.8, 30, 8, "fleet"),
   fort: def("fort", "Форт", { along: 3, across: 3 }, 3.6, 15, 15, "defense"),
-  decor: def("decor", "Декор", { along: 1, across: 1 }, 1.0, 1, 0, "decor", { removable: true }),
+  decor_palm: def("decor_palm", "Пальма", { along: 1, across: 1 }, 2.2, 1, 0, "decor", { removable: true }),
+  decor_statue: def("decor_statue", "Статуя", { along: 1, across: 1 }, 1.8, 1, 0, "decor", { removable: true }),
+  decor_fountain: def("decor_fountain", "Фонтан", { along: 1, across: 1 }, 1.2, 1, 0, "decor", { removable: true }),
 };
 
 /** Формы старых видов: нужны, чтобы существующие постройки не потеряли размер. */
@@ -192,7 +196,9 @@ const FIXED_LIMITS: Partial<Record<BuildingKind, number>> = {
   port: 3,
   admiralty: 1,
   // Декор не ограничен по количеству: место на острове ограничивает сам игрок.
-  decor: Number.POSITIVE_INFINITY,
+  decor_palm: Number.POSITIVE_INFINITY,
+  decor_statue: Number.POSITIVE_INFINITY,
+  decor_fountain: Number.POSITIVE_INFINITY,
 };
 
 /**
@@ -292,7 +298,10 @@ const COST_BASE: Record<BuildingKind, Partial<Record<Resource, number>>> = {
   mortar: { wood: 250, metal: 180 },
   admiralty: { wood: 400, cloth: 150, metal: 100, gold: 200 },
   fort: { wood: 600, metal: 400, gold: 300 },
-  decor: {},
+  // Декор не строится за ресурсы: он покупается в магазине (см. DECOR_PRICES).
+  decor_palm: {},
+  decor_statue: {},
+  decor_fountain: {},
 };
 
 export type Cost = Partial<Record<Resource, number>>;
@@ -311,6 +320,24 @@ export function costFor(kind: string, level: number, islandMultiplier = 1): Cost
     out[resource as Resource] = Math.round((amount * factor) / 10) * 10;
   }
   return out;
+}
+
+// --- декор ---
+
+/** Виды, которые покупаются в магазине, а не строятся. */
+export const DECOR_KINDS = ["decor_palm", "decor_statue", "decor_fountain"] as const;
+export type DecorKind = (typeof DECOR_KINDS)[number];
+
+/** Цена одной штуки в магазине. */
+export const DECOR_PRICES: Record<DecorKind, number> = {
+  decor_palm: 40,
+  decor_statue: 120,
+  decor_fountain: 300,
+};
+
+/** Покупается ли вид в магазине. */
+export function isDecor(kind: string): kind is DecorKind {
+  return (DECOR_KINDS as readonly string[]).includes(kind);
 }
 
 // --- склад ---

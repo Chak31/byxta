@@ -36,6 +36,8 @@ export interface PanelItem {
 }
 
 export interface PanelState {
+  /** Панель развёрнута (true) или свёрнута в полоску вкладок (false). */
+  open: boolean;
   tab: PanelTab;
   category: BuildingCategory | "all";
   items: PanelItem[];
@@ -48,6 +50,20 @@ export interface PanelState {
   noBuilders: boolean;
   /** Когда освободится ближайший строитель, ISO. */
   nextFreeAt: string | null;
+  /** Включён ли режим строительства: подсвечиваем вкладку и показываем «Готово». */
+  buildMode: boolean;
+  /** Ресурсы: ключ — вид ресурса, значение — сколько есть. */
+  resources: Record<string, number>;
+  /** Лимит склада: одинаковый для всех ресурсов, кроме дублонов. */
+  storageLimit: number;
+  /** Строители: занято и всего. */
+  builders: { used: number; total: number };
+  /** Золото для магазина. */
+  gold: number;
+  /** Дублоны для магазина. */
+  dubloons: number;
+  /** Купленный декор: сколько в панели и сколько на острове. */
+  decor: Array<{ kind: string; name: string; price: number; inPanel: number; placed: number; purchased: number }>;
 }
 
 const TAB_NAMES: Record<PanelTab, string> = {
@@ -55,6 +71,13 @@ const TAB_NAMES: Record<PanelTab, string> = {
   fleet: "Флот",
   contracts: "Контракты",
   shop: "Магазин",
+};
+
+/** Названия декора для магазина: вид → подпись. */
+const DECOR_LABEL: Record<string, string> = {
+  decor_palm: "Пальма",
+  decor_statue: "Статуя",
+  decor_fountain: "Фонтан",
 };
 
 const CATEGORY_NAMES: Record<BuildingCategory | "all", string> = {
@@ -89,6 +112,31 @@ function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
+/** Стрелка вниз: панель сворачивается, стрелка поворачивается через CSS. */
+const COLLAPSE_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+/**
+ * Карточки магазина: декор покупается за золото.
+ * Показываем, сколько уже куплено и сколько лежит в панели.
+ */
+function decorCardsHtml(state: PanelState): string {
+  if (state.decor.length === 0) {
+    return `<p class="panel__empty">Декор пока не завезли</p>`;
+  }
+  return state.decor
+    .map((d) => {
+      const canBuy = state.gold >= d.price;
+      return `<div class="card card--shop${canBuy ? "" : " card--limit"}">
+        <span class="card__icon">${kindIcon(d.kind as BuildingKind)}</span>
+        <span class="card__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
+        <span class="card__meta">🪙 ${d.price}</span>
+        <span class="card__note">у вас ${d.purchased} · в панели ${d.inPanel}</span>
+        <button type="button" class="card__buy" data-buy="${d.kind}" ${canBuy ? "" : "disabled"}>Купить</button>
+      </div>`;
+    })
+    .join("");
+}
+
 /** Крупный значок вида: силуэт по форме здания. */
 function kindIcon(kind: BuildingKind): string {
   const shape = BUILDING_DEFS[kind].shape;
@@ -108,11 +156,15 @@ function kindIcon(kind: BuildingKind): string {
  */
 export function renderPanel(container: HTMLElement, state: PanelState): void {
   const tabs = (Object.keys(TAB_NAMES) as PanelTab[])
-    .map(
-      (t) =>
-        `<button type="button" class="panel__tab${t === state.tab ? " is-on" : ""}" data-tab="${t}">${TAB_NAMES[t]}</button>`,
-    )
-    .join("");
+    .map((t) => {
+      const on = t === state.tab ? " is-on" : "";
+      // Режим строительства подсвечиваем на вкладке «Строить»: видно, что он включён.
+      const mode = t === "build" && state.buildMode && t !== state.tab ? " is-mode" : "";
+      return `<button type="button" class="panel__tab${on}${mode}" data-tab="${t}">${TAB_NAMES[t]}</button>`;
+    })
+    .join("")
+    // Кнопка сворачивания: стоит в правом углу полосы вкладок.
+    + `<button type="button" class="panel__collapse" data-act="collapse" title="Свернуть панель">${COLLAPSE_ICON}</button>`;
 
   const cats =
     state.tab === "build"
@@ -134,7 +186,9 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       ? items.length === 0
         ? `<p class="panel__empty">В этой категории пока ничего нет</p>`
         : items.map((item) => cardHtml(item, state)).join("")
-      : `<p class="panel__empty">Раздел появится позже</p>`;
+      : state.tab === "shop"
+        ? decorCardsHtml(state)
+        : `<p class="panel__empty">Раздел появится позже</p>`;
 
   const holdHint = state.held
     ? `<span class="panel__hold">в руках: ${esc(defOf(state.held)?.name ?? state.held)}</span>`
@@ -142,6 +196,13 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   const builderHint = state.noBuilders
     ? `<span class="panel__warn">все строители заняты${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}</span>`
     : "";
+
+  const doneButton = state.buildMode
+    ? `<button type="button" class="panel__done" data-act="done">Готово</button>`
+    : "";
+
+  // Состояние панели берётся из модели: перерисовка не должна его сбрасывать.
+  container.dataset.state = state.open ? "open" : "collapsed";
 
   container.innerHTML = `
     <div class="panel__tabs">${tabs}</div>
@@ -151,6 +212,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       <span class="panel__free">свободно ${state.freeCells} из ${state.totalCells} клеток</span>
       ${builderHint}
       ${holdHint}
+      ${doneButton}
     </div>`;
 }
 

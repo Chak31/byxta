@@ -31,6 +31,17 @@ export interface DebugPanel {
   readonly visible: boolean;
 }
 
+/**
+ * Действия, которые панель отладки не может выполнить сама:
+ * они требуют сервера и перезагрузки сцены.
+ */
+export interface DebugActions {
+  /** Удалить все постройки игрока. Возвращает, сколько удалено. */
+  wipeBuildings?: () => Promise<number>;
+  /** Удалить весь купленный декор. Возвращает, сколько удалено. */
+  wipeDecor?: () => Promise<number>;
+}
+
 /** Быстрые точки суток: имя, часы. */
 const TIME_MARKS: Array<[string, number]> = [
   ["ночь", 0],
@@ -73,7 +84,7 @@ function timeLabel(hours: number): string {
   return `${formatGameTime(hours)} · ${phaseNameOf(hours)}`;
 }
 
-export function mountDebugPanel(scene: PreviewScene): DebugPanel {
+export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {}): DebugPanel {
   const panel = document.createElement("aside");
   panel.className = "debug";
   panel.hidden = true;
@@ -165,6 +176,19 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
       </section>
 
       <section class="debug__group">
+        <span class="debug__label">Здания</span>
+        <div class="debug__row">
+          <button type="button" class="debug__danger" data-act="wipe-buildings">Удалить все здания</button>
+        </div>
+        <div class="debug__row">
+          <button type="button" class="debug__danger" data-act="wipe-decor">Удалить весь декор</button>
+        </div>
+        <div class="debug__note">
+          удаляются и с острова, и из инвентаря. необратимо
+        </div>
+      </section>
+
+      <section class="debug__group">
         <span class="debug__label">Свет</span>
         <label class="debug__slider">Яркость солнца
           <input type="range" id="dbgSun" min="4" max="40" step="0.5" value="26">
@@ -220,6 +244,23 @@ export function mountDebugPanel(scene: PreviewScene): DebugPanel {
 
   const bind = () => {
     panel.querySelector('[data-act="hide"]')?.addEventListener("click", () => hide());
+
+    // Разрушительные действия: сначала подтверждение, потом запрос.
+    panel.querySelector('[data-act="wipe-buildings"]')?.addEventListener("click", async () => {
+      if (!actions.wipeBuildings) return;
+      if (!window.confirm("Удалить все здания с острова? Это необратимо.")) return;
+      const n = await actions.wipeBuildings();
+      paint();
+      alert(`Удалено зданий: ${n}`);
+    });
+
+    panel.querySelector('[data-act="wipe-decor"]')?.addEventListener("click", async () => {
+      if (!actions.wipeDecor) return;
+      if (!window.confirm("Удалить весь купленный декор? Это необратимо.")) return;
+      const n = await actions.wipeDecor();
+      paint();
+      alert(`Удалено декора: ${n}`);
+    });
 
     panel.querySelector<HTMLInputElement>("#dbgHours")?.addEventListener("input", (e) => {
       scene.requestHours(Number((e.target as HTMLInputElement).value));

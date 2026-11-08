@@ -8,6 +8,8 @@ import { AuthError, createAuthService } from "./auth/service";
 import { registerAuthRoutes } from "./auth/routes";
 import { BuildError, createBuildService } from "./buildings";
 import { registerBuildRoutes } from "./buildRoutes";
+import { createPlayerService, registerPlayerRoutes } from "./playerRoutes";
+import { makeCurrentUser } from "./currentUser";
 import { createWorldClock } from "./worldClock";
 import { registerWorldRoutes } from "./worldRoutes";
 
@@ -59,6 +61,16 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   const build = createBuildService(db);
   registerWorldRoutes(app, { clock: createWorldClock(db), jwtSecret, allowWrite: exposeCode });
   registerBuildRoutes(app, { build, db, jwtSecret });
+
+  // Ресурсы, магазин декора, отладочные действия. allowDevTools привязан к
+  // DEV_EXPOSE_CODE: в продакшене разрушительные маршруты отвечают 403.
+  const player = createPlayerService(db);
+  registerPlayerRoutes(
+    app,
+    { db, jwtSecret, allowDevTools: exposeCode },
+    player,
+    makeCurrentUser(jwtSecret),
+  );
 
   return app;
 }

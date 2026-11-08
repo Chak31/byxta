@@ -4,6 +4,9 @@ import { footprintCells, Layout, type Rotation } from "../src/placement";
 import {
   BUILDING_DEFS,
   BUILDING_KINDS,
+  DECOR_PRICES,
+  isDecor,
+  type DecorKind,
   buildSeconds,
   costFor,
   isUnlocked,
@@ -59,9 +62,12 @@ check("башня не требует воду", !BUILDING_DEFS.tower.needsWater
 // --- убирать можно только маяк и декор ---
 
 const removable = BUILDING_KINDS.filter((k) => BUILDING_DEFS[k].removable);
-check("убирать можно ровно два вида", removable.length === 2);
+// Маяк и три вида декора.
+check("убирать можно четыре вида", removable.length === 4);
 check("убирать можно маяк", removable.includes("lighthouse"));
-check("убирать можно декор", removable.includes("decor"));
+check("убирать можно пальму", removable.includes("decor_palm"));
+check("убирать можно статую", removable.includes("decor_statue"));
+check("убирать можно фонтан", removable.includes("decor_fountain"));
 check("ратушу убирать нельзя", !BUILDING_DEFS.townhall.removable);
 
 // --- лимиты количества ---
@@ -71,7 +77,7 @@ check("склад один", maxCountFor("warehouse", 30) === 1);
 check("маяков два", maxCountFor("lighthouse", 30) === 2);
 check("портов три", maxCountFor("port", 30) === 3);
 check("верфь одна", maxCountFor("shipyard", 30) === 1);
-check("декор не ограничен", maxCountFor("decor", 30) === Number.POSITIVE_INFINITY);
+check("пальмы не ограничены", maxCountFor("decor_palm", 30) === Number.POSITIVE_INFINITY);
 
 // Башни: ступени 5→2, 8→3, 10→5, 12→7, 14→8
 check("башен на 4 уровне ратуши нет", maxCountFor("tower", 4) === 0);
@@ -146,7 +152,7 @@ check("склад 1 уровня стоит дерево и ткань", costFor
 check("стоимость растёт", (costFor("warehouse", 10).wood ?? 0) > (costFor("warehouse", 1).wood ?? 0));
 check("округление до 10", (costFor("warehouse", 10).wood ?? 0) % 10 === 0);
 check("бонус острова дороже", (costFor("warehouse", 5, 1.1).wood ?? 0) > (costFor("warehouse", 5).wood ?? 0));
-check("у декора цены нет", Object.keys(costFor("decor", 1)).length === 0);
+check("у пальмы цены постройки нет", Object.keys(costFor("decor_palm", 1)).length === 0);
 
 // --- формы при повороте ---
 
@@ -189,11 +195,24 @@ check("у декора цены нет", Object.keys(costFor("decor", 1)).length
 {
   let total = 0;
   for (const k of BUILDING_KINDS) {
-    if (k === "decor") continue;
+    if (BUILDING_DEFS[k].category === "decor") continue;
     const limit = maxCountFor(k, 30);
     if (Number.isFinite(limit)) total += shapeCells(BUILDING_DEFS[k].shape) * limit;
   }
   // 9+4+2+6+4+12+8+16+12+4+9 = 86 по документу
   check("полная застройка — 86 клеток", total === 86, `получилось ${total}`);
   check("остаётся место под декор", total < 461 / 2);
+}
+
+// --- декор покупается в магазине ---
+
+{
+  const decor = BUILDING_KINDS.filter((k) => BUILDING_DEFS[k].category === "decor");
+  check("видов декора три", decor.length === 3, `получилось ${decor.length}`);
+  check("у каждого декора есть цена", decor.every((k) => DECOR_PRICES[k as DecorKind] > 0));
+  check("декор опознаётся", decor.every((k) => isDecor(k)));
+  check("ратуша не декор", !isDecor("townhall"));
+  check("декор занимает одну клетку", decor.every((k) => shapeCells(BUILDING_DEFS[k].shape) === 1));
+  check("у декора нет уровней", decor.every((k) => BUILDING_DEFS[k].maxLevel === 1));
+  check("декор можно убирать", decor.every((k) => BUILDING_DEFS[k].removable));
 }

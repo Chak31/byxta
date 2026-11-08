@@ -835,8 +835,7 @@ function showIsland(islandId: string): void {
   ui.innerHTML = `
     <div class="hud">
       <div class="hud__left">
-        <span class="hud__title">${esc(island.name)}</span>
-        <span class="hud__meta" id="buildCount"></span>
+        <div class="hud__res" id="hudRes"></div>
       </div>
       <div class="hud__right">
         <span class="hud__clock" id="gameClock">--:--</span>
@@ -866,6 +865,7 @@ function showIsland(islandId: string): void {
 
   /** Состояние панели. Перерисовывается целиком при каждом изменении. */
   const panel: PanelState = {
+    open: false,
     tab: "build",
     category: "all",
     items: [],
@@ -874,6 +874,13 @@ function showIsland(islandId: string): void {
     totalCells: 0,
     noBuilders: false,
     nextFreeAt: null,
+    buildMode: false,
+    resources: {},
+    storageLimit: 0,
+    builders: { used: 0, total: 3 },
+    gold: 0,
+    dubloons: 0,
+    decor: [],
   };
 
   /** Ответ сервера по постройкам: что стоит и чем заняты строители. */
@@ -900,7 +907,7 @@ function showIsland(islandId: string): void {
         built,
         limit: Number.isFinite(limit) ? limit : null,
         // Декор не строится, а покупается: в панели строительства его нет.
-        unlocked: kind === "decor" ? false : isUnlocked(kind, townhallLevel),
+        unlocked: d.category === "decor" ? false : isUnlocked(kind, townhallLevel),
         unlockAt: d.unlockAt,
         needsWater: d.needsWater,
       };
@@ -920,17 +927,49 @@ function showIsland(islandId: string): void {
 
   /** Обработчики на свежеотрисованную панель. */
   const bindPanel = () => {
+    // Сворачивание панели: остаётся полоса вкладок, клик по вкладке раскрывает.
+    panelEl.querySelector<HTMLButtonElement>('[data-act="collapse"]')?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      panel.open = !panel.open;
+      drawPanel();
+    });
+
+    // «Готово» в подвале: выйти из режима строительства.
+    panelEl.querySelector<HTMLButtonElement>('[data-act="done"]')?.addEventListener("click", () => {
+      exitBuildMode();
+    });
+
+    // Покупка декора в магазине.
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-buy]").forEach((btn) => {
+      btn.onclick = async () => {
+        const kind = btn.dataset.buy!;
+        btn.disabled = true;
+        try {
+          await authed("POST", "/me/shop/decor", { kind, count: 1 });
+          await reloadPlayer();
+          drawPanel();
+        } catch (err) {
+          setError(errorText(err));
+          drawPanel();
+        }
+      };
+    });
+
     panelEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
       btn.onclick = () => {
         const tab = btn.dataset.tab as PanelTab;
         if (tab === "build") {
-          // Вкладка «Строить» — это вход в режим: руки пусты, карточки открыты.
-          if (!scene.isBuildMode) scene.setBuildMode(true);
-          panel.held = null;
-          openPanel("build");
+          // Вкладка «Строить» — переключатель режима: повторное нажатие выходит.
+          if (scene.isBuildMode) {
+            exitBuildMode();
+            return;
+          }
+          enterBuildMode();
           return;
         }
+        // Любая другая вкладка открывает панель, если была свёрнута.
         panel.tab = tab;
+        panel.open = true;
         drawPanel();
       };
     });
@@ -972,32 +1011,31 @@ function showIsland(islandId: string): void {
     });
   };
 
-  /** Открыть панель на нужной вкладке. */
-  const openPanel = (tab: PanelTab) => {
-    panel.tab = tab;
-    panelEl.dataset.state = "open";
+  /** Войти в режим строительства: сетка, карточки, руки пусты. */
+  const enterBuildMode = () => {
+    scene.setBuildMode(true);
+    panel.held = null;
+    panel.buildMode = true;
+    panel.tab = "build";
+    panel.open = true;
     drawPanel();
   };
 
-  /** Свернуть до полоски вкладок. */
-  const collapsePanel = () => {
-    panelEl.dataset.state = "collapsed";
+  /** Выйти из режима строительства и свернуть панель. */
+  const exitBuildMode = () => {
+    scene.setBuildMode(false);
+    panel.held = null;
+    panel.buildMode = false;
+    panel.open = false;
+    drawPanel();
   };
 
   // «Строить» — первая вкладка панели. Отдельной кнопки в доке больше нет.
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === "b" || e.key === "B" || e.key === "и" || e.key === "И") {
-      if (panelEl.dataset.state === "open" && panel.tab === "build") {
-        // Повторное нажатие выходит из режима.
-        scene.setBuildMode(false);
-        panel.held = null;
-        collapsePanel();
-        drawPanel();
-      } else {
-        scene.setBuildMode(true);
-        openPanel("build");
-      }
+      if (scene.isBuildMode) exitBuildMode();
+      else enterBuildMode();
     }
   });
 
@@ -1005,12 +1043,7 @@ function showIsland(islandId: string): void {
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key !== "Escape") return;
-    if (scene.isBuildMode) {
-      scene.setBuildMode(false);
-      panel.held = null;
-      collapsePanel();
-      drawPanel();
-    }
+    if (scene.isBuildMode) exitBuildMode();
   });
 
   // Удаление выбранной постройки: Delete или Backspace. С подтверждением.
@@ -1025,6 +1058,78 @@ function showIsland(islandId: string): void {
    * Перечитать постройки с сервера. Сервер — источник правды: после отказа
    * в переносе или удалении проще спросить заново, чем править догадками.
    */
+  /** Ресурсы, лимит склада, строители и магазин декора. */
+  const reloadPlayer = async () => {
+    try {
+      const me = await authed<{
+        resources: Record<string, number>;
+        limit: number;
+        builders: { used: number; total: number };
+      }>("GET", "/me/player");
+      panel.resources = me.resources;
+      panel.storageLimit = me.limit;
+      panel.builders = me.builders;
+
+      const shop = await authed<{
+        gold: number;
+        dubloons: number;
+        items: Array<{ kind: string; price: number; purchased: number; placed: number; inPanel: number }>;
+      }>("GET", "/me/shop");
+      panel.gold = shop.gold;
+      panel.dubloons = shop.dubloons;
+      panel.decor = shop.items.map((i) => ({
+        kind: i.kind,
+        name: i.kind,
+        price: i.price,
+        purchased: i.purchased,
+        placed: i.placed,
+        inPanel: i.inPanel,
+      }));
+
+      paintHud();
+    } catch {
+      /* без ресурсов играть можно, панель просто покажет нули */
+    }
+  };
+
+  /**
+   * Шапка: ресурсы в виде «есть / максимум».
+   * Дублоны и строители показываются без лимита — он у них отсутствует.
+   */
+  const paintHud = () => {
+    const box = document.getElementById("hudRes");
+    if (!box) return;
+    const r = panel.resources;
+    const limit = panel.storageLimit;
+    const fmt = (n: number) => n.toLocaleString("ru-RU");
+
+    const items: Array<[string, string, number, boolean]> = [
+      ["🪵", "Дерево", r.wood ?? 0, true],
+      ["🧵", "Ткань", r.cloth ?? 0, true],
+      ["⚙", "Металл", r.metal ?? 0, true],
+      ["🍖", "Провизия", r.provisions ?? 0, true],
+      ["🪙", "Золото", r.gold ?? 0, true],
+      ["💎", "Дублоны", r.dubloons ?? 0, false],
+    ];
+
+    const res = items
+      .map(([icon, name, value, capped]) => {
+        const shown = capped && limit > 0 ? `${fmt(value)} / ${fmt(limit)}` : fmt(value);
+        const full = capped && limit > 0 && value >= limit;
+        return `<span class="hud__item${full ? " is-full" : ""}" title="${name}">
+          <i aria-hidden="true">${icon}</i>${shown}
+        </span>`;
+      })
+      .join("");
+
+    const b = panel.builders;
+    box.innerHTML =
+      res +
+      `<span class="hud__item hud__item--builders${b.used >= b.total ? " is-full" : ""}" title="Строители">
+        <i aria-hidden="true">🔨</i>${b.used}/${b.total}
+      </span>`;
+  };
+
   const reloadBuildings = async () => {
     try {
       const data = await authed<{ buildings: BuildingDto[]; builders: BuildersDto }>("GET", "/me/buildings");
@@ -1055,14 +1160,15 @@ function showIsland(islandId: string): void {
         anchorJ: placed.anchorJ,
         rot: placed.rot,
       });
-      // Руки пустеют: следующее здание берут из панели осознанно.
+      // Руки пустеют, но режим остаётся: игрок часто ставит несколько
+      // зданий подряд, и выходить после каждого — мучение.
       panel.held = null;
-      if (scene.isBuildMode) scene.setBuildMode(false);
     } catch (err) {
       scene.removeBuilding(placed.id);
       setError(errorText(err));
     }
     await reloadBuildings();
+    await reloadPlayer();
   };
 
   /** Сохраняет перенос. При отказе перечитывает список с сервера. */
@@ -1077,6 +1183,7 @@ function showIsland(islandId: string): void {
       setError(errorText(err));
     }
     await reloadBuildings();
+    await reloadPlayer();
   };
 
   /** Убирает постройку: сначала сервер, потом сцена. */
@@ -1088,6 +1195,7 @@ function showIsland(islandId: string): void {
       setError(errorText(err));
     }
     await reloadBuildings();
+    await reloadPlayer();
   };
 
   /** Подтверждение удаления: сначала спрашиваем, потом убираем. */
@@ -1107,6 +1215,7 @@ function showIsland(islandId: string): void {
   // Загрузка при входе в игру.
   void (async () => {
     await reloadBuildings();
+    await reloadPlayer();
   })();
 
   // --- меню
@@ -1161,7 +1270,22 @@ function showIsland(islandId: string): void {
   // Отладочная панель слева. По умолчанию спрятана, включается клавишей «\»
   // или адресом ?debug=1. Ради неё и держим отдельное состояние в сцене.
   debugPanel?.destroy();
-  debugPanel = mountDebugPanel(scene);
+  debugPanel = mountDebugPanel(scene, {
+    // Отладочные действия живут на сервере: удаляют и с острова, и из инвентаря.
+    wipeBuildings: async () => {
+      const res = await authed<{ removed: number }>("DELETE", "/me/dev/buildings");
+      scene.clearBuildings?.();
+      await reloadBuildings();
+      await reloadPlayer();
+      return res.removed;
+    },
+    wipeDecor: async () => {
+      const res = await authed<{ removed: number }>("DELETE", "/me/dev/decor");
+      await reloadBuildings();
+      await reloadPlayer();
+      return res.removed;
+    },
+  });
   if (debugPanelWanted()) debugPanel.show();
   // --- мировые часы с сервера ---
   // Время общее для всех и не сбрасывается при перезагрузке страницы.

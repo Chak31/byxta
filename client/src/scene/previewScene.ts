@@ -441,7 +441,7 @@ export class PreviewScene {
     if (!segments.length) return;
     const lines = MeshBuilder.CreateLineSystem("grid", { lines: segments }, this.scene);
     lines.color = Color3.White();
-    lines.alpha = 0.15;
+    lines.alpha = 0.08;
     lines.isPickable = false;
     this.gridMesh = lines as unknown as Mesh;
   }
@@ -457,9 +457,11 @@ export class PreviewScene {
 
     const quad = MeshBuilder.CreateGround("buildCell", { width: 0.94, height: 0.94 }, this.scene);
     const mat = new StandardMaterial("buildMat", this.scene);
-    mat.diffuseColor = Color3.FromHexString("#7BD88F");
-    mat.emissiveColor = Color3.FromHexString("#7BD88F").scale(0.3);
-    mat.alpha = 0.26;
+    // Приглушённая бирюза вместо ярко-зелёной: сетка подсказывает, где можно
+    // строить, но не забивает остров. Свечение почти убрано, прозрачность ниже.
+    mat.diffuseColor = Color3.FromHexString("#5FA8B8");
+    mat.emissiveColor = Color3.FromHexString("#5FA8B8").scale(0.08);
+    mat.alpha = 0.12;
     mat.backFaceCulling = false;
     quad.material = mat;
     quad.isPickable = false;
@@ -637,14 +639,15 @@ export class PreviewScene {
   }
 
   private buildGhost() {
+    // Призрак приглушённый: зелёный и красный не должны резать глаз на сцене.
     const ok = new StandardMaterial("ghostOk", this.scene);
-    ok.diffuseColor = Color3.FromHexString("#7BD88F");
-    ok.emissiveColor = Color3.FromHexString("#7BD88F").scale(0.4);
-    ok.alpha = 0.5;
+    ok.diffuseColor = Color3.FromHexString("#6FA892");
+    ok.emissiveColor = Color3.FromHexString("#6FA892").scale(0.18);
+    ok.alpha = 0.4;
     const bad = new StandardMaterial("ghostBad", this.scene);
-    bad.diffuseColor = Color3.FromHexString("#E0604F");
-    bad.emissiveColor = Color3.FromHexString("#E0604F").scale(0.4);
-    bad.alpha = 0.5;
+    bad.diffuseColor = Color3.FromHexString("#B5685C");
+    bad.emissiveColor = Color3.FromHexString("#B5685C").scale(0.18);
+    bad.alpha = 0.4;
     this.ghostMats = { ok, bad };
     this.ghost = MeshBuilder.CreateBox("ghost", meshDims("townhall"), this.scene);
     this.ghost.material = ok;
