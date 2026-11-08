@@ -901,7 +901,7 @@ input[type="text"]:focus {
   bottom: 14px;
   transform: translateX(-50%);
   width: min(1180px, calc(100vw - 28px));
-  height: 178px;
+  height: 218px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -922,7 +922,7 @@ input[type="text"]:focus {
 
 /* Свёрнута: одна низкая полоса вкладок. */
 .panel[data-state="collapsed"] {
-  height: 58px;
+  height: 64px;
   padding-top: 6px;
   padding-bottom: 6px;
 }
@@ -942,7 +942,10 @@ input[type="text"]:focus {
   opacity: 0;
   transform: translateY(10px);
   pointer-events: none;
+  /* В свёрнутом виде карточки не должны занимать место и перехватывать клики. */
   visibility: hidden;
+  max-height: 0;
+  overflow: hidden;
 }
 
 /* --- вкладки и сворачивание */
@@ -957,9 +960,9 @@ input[type="text"]:focus {
 }
 
 .panel__tab {
-  padding: 8px 18px;
+  padding: 5px 16px;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
   background: none;

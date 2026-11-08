@@ -117,10 +117,39 @@ async function setTownhall(p: Player, level: number): Promise<void> {
 }
 
 /**
+ * Ратуша уровня 5 на острове: без неё по новому правилу ничего строить нельзя.
+ * Ставится прямо в базу, чтобы не ждать таймера.
+ */
+async function withTownhall(p: Player, level = 5): Promise<void> {
+  const rows = await db.select().from(buildings).where(eq(buildings.userId, p.userId));
+  if (rows.some((r) => r.kind === "townhall")) return;
+  await db.insert(buildings).values({
+    id: randomUUID(),
+    userId: p.userId,
+    islandId: "classic",
+    kind: "townhall",
+    anchorI: 15,
+    anchorJ: 15,
+    rot: 0,
+    level,
+    status: "ready",
+  });
+}
+
+/**
  * Выдать ресурсов с запасом. Строителей не трогаем: иначе проверка
  * «больше трёх строек не начать» ничего не проверяет.
  */
+/** Только ресурсы, без ратуши: нужно тестам «без ратуши». */
+async function fundOnly(p: Player, amount = 1_000_000): Promise<void> {
+  await db
+    .update(resources)
+    .set({ wood: amount, cloth: amount, metal: amount, provisions: amount, gold: amount })
+    .where(eq(resources.userId, p.userId));
+}
+
 async function fund(p: Player, amount = 1_000_000): Promise<void> {
+  await withTownhall(p);
   await db
     .update(resources)
     .set({ wood: amount, cloth: amount, metal: amount, provisions: amount, gold: amount })
@@ -151,6 +180,8 @@ describe("список и каталог", () => {
 
   it("на первом уровне ратуши открыты только ратуша и склад", async () => {
     const p = await player();
+    // Ратуша 1 уровня: она открывает склад, но не больше.
+    await setTownhall(p, 1);
     const body = (await call("GET", "/me/buildings/catalog", p.token)).json() as {
       items: Array<{ kind: string; unlocked: boolean }>;
     };
@@ -169,6 +200,47 @@ describe("список и каталог", () => {
     };
     expect(body.buildings).toEqual([]);
     expect(body.builders).toEqual({ used: 0, total: 3, nextFreeAt: null });
+  });
+});
+
+describe("без ратуши", () => {
+  it("склад без ратуши отклоняется", async () => {
+    const p = await player();
+    await fundOnly(p);
+    const res = await place(p, "warehouse", 20, 20);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "needs_townhall" });
+  });
+
+  it("ратушу можно поставить первой", async () => {
+    const p = await player();
+    await fundOnly(p);
+    const res = await place(p, "townhall", 15, 15);
+    expect(res.statusCode).toBe(201);
+  });
+
+  it("после ратуши склад строится", async () => {
+    const p = await player();
+    await fundOnly(p);
+    expect((await place(p, "townhall", 15, 15)).statusCode).toBe(201);
+    await freeBuilders(p);
+    // Ратуша в очереди (уровень 0) пока не открывает склад.
+    const early = await place(p, "warehouse", 20, 20);
+    expect(early.statusCode).toBe(403);
+    await db
+      .update(buildings)
+      .set({ level: 1, status: "ready", startedAt: null, finishesAt: null })
+      .where(eq(buildings.userId, p.userId));
+    expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
+  });
+
+  it("каталог без ратуши: открыта только ратуша", async () => {
+    const p = await player();
+    const body = (await call("GET", "/me/buildings/catalog", p.token)).json() as {
+      items: Array<{ kind: string; unlocked: boolean }>;
+    };
+    const open = body.items.filter((i) => i.unlocked).map((i) => i.kind);
+    expect(open).toEqual(["townhall"]);
   });
 });
 
@@ -203,7 +275,9 @@ describe("постановка", () => {
 
   it("закрытое по уровню здание отклоняется", async () => {
     const p = await player();
+    // Ратуша 1 уровня: башня открывается только на 5 — должна быть закрыта.
     await fund(p);
+    await setTownhall(p, 1);
     const res = await place(p, "tower", 20, 20);
     expect(res.statusCode).toBe(403);
     expect(res.json()).toEqual({ error: "not_unlocked" });
@@ -473,5 +547,39 @@ describe("новый игрок", () => {
     expect(res).toBeTruthy();
     expect(res!.wood).toBeGreaterThan(0);
     expect(bld!.total).toBe(3);
+  });
+});
+
+describe("порядок открытия: сначала ратуша", () => {
+  it("без ратуши склад не ставится", async () => {
+    const p = await player();
+    await db.update(resources).set({ wood: 1_000_000, cloth: 1_000_000 }).where(eq(resources.userId, p.userId));
+    const res = await place(p, "warehouse", 20, 20);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "needs_townhall" });
+  });
+
+  it("без ратуши ратуша ставится", async () => {
+    const p = await player();
+    await db.update(resources).set({ wood: 1_000_000, cloth: 1_000_000, metal: 1_000_000 }).where(eq(resources.userId, p.userId));
+    const res = await place(p, "townhall", 15, 15);
+    expect(res.statusCode).toBe(201);
+  });
+
+  it("без ратуши в каталоге открыта только ратуша", async () => {
+    const p = await player();
+    const body = (await call("GET", "/me/buildings/catalog", p.token)).json() as {
+      items: Array<{ kind: string; unlocked: boolean }>;
+    };
+    const open = body.items.filter((i) => i.unlocked).map((i) => i.kind);
+    expect(open).toEqual(["townhall"]);
+  });
+
+  it("после удаления всех зданий ратушу снова можно поставить", async () => {
+    const p = await player();
+    await db.update(resources).set({ wood: 1_000_000, cloth: 1_000_000, metal: 1_000_000 }).where(eq(resources.userId, p.userId));
+    expect((await place(p, "townhall", 15, 15)).statusCode).toBe(201);
+    await db.delete(buildings).where(eq(buildings.userId, p.userId));
+    expect((await place(p, "townhall", 15, 15)).statusCode).toBe(201);
   });
 });

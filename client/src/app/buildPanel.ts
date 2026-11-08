@@ -149,6 +149,25 @@ function kindIcon(kind: BuildingKind): string {
   </svg>`;
 }
 
+/** Купленный декор в строительстве: количество у игрока и сколько лежит в панели. */
+function ownedDecorHtml(list: PanelState["decor"]): string {
+  return list
+    .map((d) => {
+      const left = d.inPanel;
+      const cls = left > 0 ? "card card--decor" : "card card--decor card--limit";
+      return `<button type="button" class="${cls}" data-decor="${d.kind}" ${left > 0 ? "" : 'aria-disabled="true"'}
+        title="${esc(DECOR_LABEL[d.kind] ?? d.kind)} · у вас ${d.purchased}, в панели ${left}">
+        <span class="card__icon">${kindIcon(d.kind as BuildingKind)}</span>
+        <span class="card__name">${esc(DECOR_LABEL[d.kind] ?? d.kind)}</span>
+        <span class="card__meta">×${left}</span>
+        <span class="card__note">у вас ${d.purchased}</span>
+      </button>`;
+    })
+    .join("");
+}
+
+/**
+ * Размётка панели.
 /**
  * Разметка панели. Собирается целиком и подставляется в контейнер.
  * Обработчики вешаются после вставки — так проще, чем делегирование
@@ -176,16 +195,22 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
           .join("")}</div>`
       : "";
 
+  // В строительстве декор — это то, что куплено: показываем его в категории «Декор»
+  // и во вкладке «Все». Количество «в панели» — то, что можно поставить.
   const items =
     state.tab === "build"
       ? state.items.filter((i) => state.category === "all" || i.category === state.category)
       : [];
+  const ownedDecor =
+    state.tab === "build" && (state.category === "all" || state.category === "decor")
+      ? state.decor.filter((d) => d.purchased > 0)
+      : [];
 
   const cards =
     state.tab === "build"
-      ? items.length === 0
+      ? items.length + ownedDecor.length === 0
         ? `<p class="panel__empty">В этой категории пока ничего нет</p>`
-        : items.map((item) => cardHtml(item, state)).join("")
+        : items.map((item) => cardHtml(item, state)).join("") + ownedDecorHtml(ownedDecor)
       : state.tab === "shop"
         ? decorCardsHtml(state)
         : `<p class="panel__empty">Раздел появится позже</p>`;

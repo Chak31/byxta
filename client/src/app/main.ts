@@ -885,12 +885,20 @@ function showIsland(islandId: string): void {
 
   /** Ответ сервера по постройкам: что стоит и чем заняты строители. */
   let serverBuildings: BuildingDto[] = [];
-  let townhallLevel = 1;
+  /** Уровень ратуши. null — ратуши нет: тогда открыта только она. Как на сервере. */
+  let townhallLevel: number | null = null;
 
   /** Уровень ратуши по уже загруженным постройкам. */
-  const townhallLevelOf = (list: BuildingDto[]): number => {
+  const townhallLevelOf = (list: BuildingDto[]): number | null => {
     const hall = list.find((b) => b.kind === "townhall");
-    return hall?.level && hall.level > 0 ? hall.level : 1;
+    return hall ? hall.level : null;
+  };
+
+  /** Открыт ли вид по ратуше. Без ратуши открыта только сама ратуша. */
+  const isOpenFor = (kind: BuildingKind): boolean => {
+    if (kind === "townhall") return true;
+    if (townhallLevel === null || townhallLevel <= 0) return false;
+    return isUnlocked(kind, townhallLevel);
   };
 
   /** Пересобрать список карточек из конфига и данных сервера. */
@@ -898,7 +906,7 @@ function showIsland(islandId: string): void {
     panel.items = BUILDING_KINDS.map((kind) => {
       const d = BUILDING_DEFS[kind];
       const built = serverBuildings.filter((b) => b.kind === kind).length;
-      const limit = maxCountFor(kind, townhallLevel);
+      const limit = maxCountFor(kind, townhallLevel ?? 0);
       return {
         kind,
         name: d.name,
@@ -906,8 +914,8 @@ function showIsland(islandId: string): void {
         category: d.category,
         built,
         limit: Number.isFinite(limit) ? limit : null,
-        // Декор не строится, а покупается: в панели строительства его нет.
-        unlocked: d.category === "decor" ? false : isUnlocked(kind, townhallLevel),
+        // Декор не строится, а покупается: в каталоге строительства его нет.
+        unlocked: d.category === "decor" ? false : isOpenFor(kind),
         unlockAt: d.unlockAt,
         needsWater: d.needsWater,
       };
@@ -959,17 +967,17 @@ function showIsland(islandId: string): void {
       btn.onclick = () => {
         const tab = btn.dataset.tab as PanelTab;
         if (tab === "build") {
-          // Вкладка «Строить» — переключатель режима: повторное нажатие выходит.
-          if (scene.isBuildMode) {
-            exitBuildMode();
-            return;
+          // Вкладка «Строить» только включает режим. Выход — «Готово», B или Esc:
+          // случайный клик по вкладке не должен выбрасывать из строительства.
+          if (!scene.isBuildMode) enterBuildMode();
+          else {
+            panel.tab = "build";
+            drawPanel();
           }
-          enterBuildMode();
           return;
         }
-        // Любая другая вкладка открывает панель, если была свёрнута.
+        // Смена вкладки не меняет режим строительства. Открытость — только стрелкой.
         panel.tab = tab;
-        panel.open = true;
         drawPanel();
       };
     });
@@ -1017,6 +1025,8 @@ function showIsland(islandId: string): void {
     panel.held = null;
     panel.buildMode = true;
     panel.tab = "build";
+    // Карточки строительства нужны открытыми: без раскрытой панели их не нажать.
+    // Сворачивать и разворачивать дальше может только стрелка.
     panel.open = true;
     drawPanel();
   };
@@ -1026,7 +1036,6 @@ function showIsland(islandId: string): void {
     scene.setBuildMode(false);
     panel.held = null;
     panel.buildMode = false;
-    panel.open = false;
     drawPanel();
   };
 
@@ -1300,6 +1309,11 @@ function showIsland(islandId: string): void {
   };
   void syncWorldTime();
   const worldTimer = window.setInterval(() => void syncWorldTime(), 10_000);
+
+  // Первичная загрузка: без неё панель пуста до первого действия игрока,
+  // а ратуша не видна и не нажимается.
+  void reloadBuildings();
+  void reloadPlayer();
   window.addEventListener("beforeunload", () => window.clearInterval(worldTimer));
 
   // Изменения уходят на сервер. Без входа менять нельзя, поэтому ошибки молчим.

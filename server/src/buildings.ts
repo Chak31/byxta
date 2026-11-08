@@ -22,6 +22,21 @@ export { BUILDING_KINDS, type BuildingKind };
 
 const ISLAND_SIZE = 40;
 
+/**
+ * Открыт ли вид. Без ратуши открыта только сама ратуша; с ратушей — по её уровню.
+ * Ратуша без уровня (в очереди) открывает только ратушу — пока не достроена, всё ждёт.
+ */
+/** Декор покупается в магазине, а не строится: в каталоге строительства его нет. */
+function isDecorKind(kind: string): boolean {
+  return kind.startsWith("decor");
+}
+
+function isGated(kind: string, townhall: number | null): boolean {
+  if (kind === "townhall") return true;
+  if (townhall === null || townhall <= 0) return false;
+  return isUnlocked(kind as BuildingKind, townhall);
+}
+
 export interface BuildingRecord {
   id: string;
   kind: BuildingKind;
@@ -67,15 +82,18 @@ export function createBuildService(db: Db) {
     return user.islandId;
   }
 
-  /** Уровень ратуши: от него зависят открытия и лимиты количества. */
-  async function townhallLevel(userId: string): Promise<number> {
+  /**
+   * Уровень ратуши. null — ратуши нет совсем: тогда открыта только она.
+   * Ратуша в очереди (level 0) тоже считается, но без уровня — значит
+   * открыть ничего нельзя, пока она не достроена.
+   */
+  async function townhallLevel(userId: string): Promise<number | null> {
     const [row] = await db
       .select({ level: buildings.level })
       .from(buildings)
       .where(and(eq(buildings.userId, userId), eq(buildings.kind, "townhall")))
       .limit(1);
-    // Ратуши ещё нет — игрок в самом начале, считаем первый уровень.
-    return row?.level ?? 1;
+    return row ? row.level : null;
   }
 
   /**
@@ -204,7 +222,7 @@ export function createBuildService(db: Db) {
       const counts = await countByKind(userId);
       return BUILDING_KINDS.map((kind) => {
         const d = defOf(kind)!;
-        const limit = maxCountFor(kind, townhall);
+        const limit = maxCountFor(kind, townhall ?? 0);
         return {
           kind,
           name: d.name,
@@ -216,7 +234,7 @@ export function createBuildService(db: Db) {
           removable: d.removable,
           built: counts.get(kind) ?? 0,
           limit: Number.isFinite(limit) ? limit : null,
-          unlocked: isUnlocked(kind, townhall),
+          unlocked: isDecorKind(kind) ? false : isGated(kind, townhall),
           cost: costFor(kind, 1),
           seconds: buildSeconds(kind, 1),
         };
@@ -234,10 +252,12 @@ export function createBuildService(db: Db) {
       if (!d) throw new BuildError(400, "unknown_kind");
 
       const townhall = await townhallLevel(userId);
-      if (!isUnlocked(input.kind, townhall)) throw new BuildError(403, "not_unlocked");
+      // Без ратуши строить можно только её саму.
+      if (townhall === null && input.kind !== "townhall") throw new BuildError(409, "needs_townhall");
+      if (!isGated(input.kind, townhall)) throw new BuildError(403, "not_unlocked");
 
       const counts = await countByKind(userId);
-      if ((counts.get(input.kind) ?? 0) >= maxCountFor(input.kind, townhall)) {
+      if ((counts.get(input.kind) ?? 0) >= maxCountFor(input.kind, townhall ?? 0)) {
         throw new BuildError(409, "limit_reached");
       }
 
@@ -287,6 +307,8 @@ export function createBuildService(db: Db) {
       id: string,
       input: { anchorI: number; anchorJ: number; rot: Rotation },
     ): Promise<BuildingRecord> {
+      // Пустой id — это «такого здания нет», а не внутренняя ошибка базы.
+      if (!id) throw new BuildError(404, "building_not_found");
       const islandId = await islandOf(userId);
       checkCell({ i: input.anchorI, j: input.anchorJ }, input.rot);
 
@@ -319,6 +341,7 @@ export function createBuildService(db: Db) {
     },
 
     async remove(userId: string, id: string): Promise<void> {
+      if (!id) throw new BuildError(404, "building_not_found");
       const [row] = await db
         .select({ kind: buildings.kind })
         .from(buildings)

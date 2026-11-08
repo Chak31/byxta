@@ -108,6 +108,8 @@ export class PreviewScene {
   private pendingLocal = 0;
   private gridVisible = false;
   private buildVisible = false;
+  /** Материал сетки строительства: яркость меняется со временем суток. */
+  private buildMat: StandardMaterial | null = null;
   private showcase = false;
   private buildMode = false;
   private driftObserver: Observer<Scene> | null = null;
@@ -457,6 +459,7 @@ export class PreviewScene {
 
     const quad = MeshBuilder.CreateGround("buildCell", { width: 0.94, height: 0.94 }, this.scene);
     const mat = new StandardMaterial("buildMat", this.scene);
+    this.buildMat = mat;
     // Приглушённая бирюза вместо ярко-зелёной: сетка подсказывает, где можно
     // строить, но не забивает остров. Свечение почти убрано, прозрачность ниже.
     mat.diffuseColor = Color3.FromHexString("#5FA8B8");
@@ -965,6 +968,11 @@ export class PreviewScene {
 
     // Днём светит солнце, ночью — луна. Источник один: два направленных
     // света дали бы двойные тени и спор о том, кто главный.
+    // Сетка строительства: днём как было, ночью чуть ярче — иначе в темноте её не видно.
+    if (this.buildMat) {
+      this.buildMat.emissiveColor = Color3.FromHexString("#5FA8B8").scale(0.08 + 0.1 * n);
+      this.buildMat.alpha = 0.12 + 0.05 * n;
+    }
     const sunUp = sun.elevation > 0;
     const main = sunUp ? sun : moon;
     const mainAbove = Math.max(0, main.to[1]);

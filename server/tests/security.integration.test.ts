@@ -8,7 +8,7 @@ import { buildApp } from "../src/app";
 import { createDb } from "../src/db";
 import { loadConfig } from "../src/config";
 import type { Mailer } from "../src/mailer";
-import { users, worldClock } from "../src/schema";
+import { buildings, users, worldClock } from "../src/schema";
 
 /*
  * Границы безопасности, которые легко нарушить незаметно:
@@ -144,6 +144,14 @@ describe("чужие данные", () => {
   it("постройку другого игрока нельзя переместить", async () => {
     const owner = await session();
     const stranger = await session();
+
+    // Без ратуши на острове ничего не строится. Ратуша в очереди (уровень 0)
+    // ещё не открывает склад, поэтому даём ей достроиться.
+    await call("POST", "/me/buildings", owner.token, { kind: "townhall", anchorI: 15, anchorJ: 15, rot: 0 });
+    await db
+      .update(buildings)
+      .set({ level: 1, status: "ready", startedAt: null, finishesAt: null })
+      .where(eq(buildings.userId, owner.userId));
 
     // Склад — самое простое здание: открыт сразу, вода не нужна.
     const created = await call("POST", "/me/buildings", owner.token, {

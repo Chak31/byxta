@@ -175,6 +175,18 @@ describe("магазин декора", () => {
     const p = await player();
     await db.update(resources).set({ gold: 5000 }).where(eq(resources.userId, p.userId));
     await call(app, "POST", "/me/shop/decor", p.token, { kind: "decor_palm", count: 3 });
+    // Декор ставится только при ратуше: без неё на острове ничего не строится.
+    await db.insert(buildings).values({
+      id: randomUUID(),
+      userId: p.userId,
+      islandId: "classic",
+      kind: "townhall",
+      anchorI: 15,
+      anchorJ: 15,
+      rot: 0,
+      level: 1,
+      status: "ready",
+    });
 
     // Две пальмы поставили на остров.
     for (const [i, j] of [[21, 21], [22, 22]]) {
