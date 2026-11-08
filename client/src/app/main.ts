@@ -52,6 +52,7 @@ import {
   cardStateOf,
   renderPanel,
   untilText,
+  tooltipHtml,
   type PanelState,
   type ResearchView,
   type PanelTab,
@@ -897,6 +898,7 @@ function showIsland(islandId: string): void {
     selectedInfo: null,
     research: null,
     buildMode: false,
+    townhallLevel: 0,
     resources: {},
     storageLimit: 0,
     builders: { used: 0, total: 3 },
@@ -983,6 +985,43 @@ function showIsland(islandId: string): void {
   };
 
   /** Обработчики на свежеотрисованную панель. */
+  /** Тултип карточки: показываем при наведении и фокусе, прячем при уходе. */
+  const bindTooltips = () => {
+    const tip = document.createElement("div");
+    tip.className = "tip-host";
+    panelEl.appendChild(tip);
+    let current: string | null = null;
+
+    const show = (btn: HTMLElement) => {
+      const kind = btn.dataset.tip as BuildingKind | undefined;
+      if (!kind) return;
+      const item = panel.items.find((i) => i.kind === kind);
+      if (!item || current === kind) return;
+      current = kind;
+      tip.innerHTML = tooltipHtml(item, panel);
+      tip.classList.add("is-on");
+      // Ставим над карточкой, не выпуская за края панели.
+      const card = btn.getBoundingClientRect();
+      const host = panelEl.getBoundingClientRect();
+      const width = 280;
+      const left = Math.max(8, Math.min(card.left - host.left, host.width - width - 8));
+      tip.style.setProperty("--tip-left", `${Math.round(left)}px`);
+      tip.style.setProperty("--tip-bottom", `${Math.round(host.bottom - card.top + 10)}px`);
+    };
+    const hide = () => {
+      current = null;
+      tip.classList.remove("is-on");
+    };
+
+    panelEl.querySelectorAll<HTMLElement>("[data-tip]").forEach((el) => {
+      el.addEventListener("pointerenter", () => show(el));
+      el.addEventListener("focus", () => show(el));
+      el.addEventListener("pointerleave", hide);
+      el.addEventListener("blur", hide);
+    });
+    panelEl.addEventListener("pointerleave", hide);
+  };
+
   const bindPanel = () => {
     // Сворачивание панели: остаётся полоса вкладок, клик по вкладке раскрывает.
     panelEl.querySelector<HTMLButtonElement>('[data-act="collapse"]')?.addEventListener("click", (e) => {
@@ -1071,6 +1110,8 @@ function showIsland(islandId: string): void {
         drawPanel();
       };
     });
+
+    bindTooltips();
 
     panelEl.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
       btn.onclick = () => {
@@ -1247,6 +1288,7 @@ function showIsland(islandId: string): void {
       const data = await authed<{ buildings: BuildingDto[]; builders: BuildersDto }>("GET", "/me/buildings");
       serverBuildings = data.buildings;
       townhallLevel = townhallLevelOf(data.buildings);
+      panel.townhallLevel = townhallLevel ?? 0;
       scene.loadBuildings(data.buildings);
       panel.noBuilders = data.builders.used >= data.builders.total;
       panel.nextFreeAt = data.builders.nextFreeAt;
@@ -1345,8 +1387,10 @@ function showIsland(islandId: string): void {
         rot: placed.rot,
       });
       // Строится — сразу показываем таймер над зданием, не дожидаясь перечитки списка.
-      if (created.status === "building" && created.finishesAt) {
-        scene.setBuildLabel(placed.id, new Date(created.finishesAt).getTime());
+      if (created.status === "building") {
+        // Сразу леса и таймер, не дожидаясь перечитки списка.
+        scene.setBuildingState(placed.id, true);
+        if (created.finishesAt) scene.setBuildLabel(placed.id, new Date(created.finishesAt).getTime());
       }
       // Руки пустеют, но режим остаётся: игрок часто ставит несколько
       // зданий подряд, и выходить после каждого — мучение.

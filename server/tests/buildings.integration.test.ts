@@ -224,13 +224,7 @@ describe("без ратуши", () => {
     await fundOnly(p);
     expect((await place(p, "townhall", 15, 15)).statusCode).toBe(201);
     await freeBuilders(p);
-    // Ратуша в очереди (уровень 0) пока не открывает склад.
-    const early = await place(p, "warehouse", 20, 20);
-    expect(early.statusCode).toBe(403);
-    await db
-      .update(buildings)
-      .set({ level: 1, status: "ready", startedAt: null, finishesAt: null })
-      .where(eq(buildings.userId, p.userId));
+    // Ратуша стоит (пусть ещё строится): базовые здания ставить можно.
     expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
   });
 

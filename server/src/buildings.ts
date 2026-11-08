@@ -35,7 +35,8 @@ function isDecorKind(kind: string): boolean {
 
 function isGated(kind: string, townhall: number | null): boolean {
   if (kind === "townhall") return true;
-  if (townhall === null || townhall <= 0) return false;
+  // Ратуша есть (пусть ещё строится, уровень 0) — базовые здания ставить можно.
+  if (townhall === null) return false;
   return isUnlocked(kind as BuildingKind, townhall);
 }
 
@@ -105,7 +106,15 @@ export function createBuildService(db: Db) {
   async function settleFinished(userId: string): Promise<void> {
     await db
       .update(buildings)
-      .set({ status: "ready", startedAt: null, finishesAt: null })
+      .set({
+        status: "ready",
+        // Уровень растёт в момент окончания: новая постройка идёт с 0 и становится
+        // первой, улучшение — поднимается на один. Без этого ратуша навсегда
+        // оставалась нулевой, а всё остальное было закрыто.
+        level: sql`${buildings.level} + 1`,
+        startedAt: null,
+        finishesAt: null,
+      })
       .where(
         and(eq(buildings.userId, userId), eq(buildings.status, "building"), sql`${buildings.finishesAt} <= now()`),
       );

@@ -1,4 +1,6 @@
 import { SITING_TEXT } from "@buhta/shared/siting";
+import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
+import { costFor, buildSeconds } from "@buhta/shared/buildingKinds";
 import {
   BUILDING_DEFS,
   defOf,
@@ -95,6 +97,8 @@ export interface PanelState {
   buildMode: boolean;
   /** Ресурсы: ключ — вид ресурса, значение — сколько есть. */
   resources: Record<string, number>;
+  /** Уровень ратуши: по нему считается, что открыто. 0 — ратуши ещё нет. */
+  townhallLevel: number;
   /** Лимит склада: одинаковый для всех ресурсов, кроме дублонов. */
   storageLimit: number;
   /** Строители: занято и всего. */
@@ -155,6 +159,21 @@ export function remainingOf(item: PanelItem): number | null {
 function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
+
+/** Замок поверх иконки: здание строить нельзя. */
+const LOCK_ICON = `<svg class="card__lock" viewBox="0 0 24 24" aria-hidden="true">
+  <rect x="5" y="10" width="14" height="11" rx="3" fill="currentColor"/>
+  <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+</svg>`;
+
+/** Названия ресурсов для подсказки. */
+const RES_LABEL: Record<string, string> = {
+  wood: "дерево",
+  cloth: "ткань",
+  metal: "металл",
+  provisions: "провизия",
+  gold: "золото",
+};
 
 /** Стрелка вниз: панель сворачивается, стрелка поворачивается через CSS. */
 const COLLAPSE_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -340,31 +359,70 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
 function cardHtml(item: PanelItem, state: PanelState): string {
   const card = cardStateOf(item, state);
   const held = state.held === item.kind;
-  const cells = shapeCells(BUILDING_DEFS[item.kind].shape);
   const left = remainingOf(item);
-
   const counter = left === null ? `${item.built}` : `${item.built}/${item.limit}`;
-  const label =
-    card === "locked"
-      ? `ратуша ${item.unlockAt}`
-      : card === "limit"
-        ? "все построены"
-        : card === "no-builders"
-          ? "нет строителей"
-          : item.needsWater
-            ? `у воды · ${cells} кл.`
-            : `${cells} кл.`;
+  // Замок — когда строить нельзя по любой причине; причина живёт в подсказке.
+  const locked = card === "locked" || card === "limit" || card === "no-builders";
 
   return `<button type="button"
       class="card card--${card}${held ? " is-held" : ""}"
       data-card="${item.kind}"
+      data-tip="${item.kind}"
       ${card === "available" ? "" : 'aria-disabled="true"'}
-      title="${esc(item.name)}${item.needsWater ? " · только у воды" : ""}">
-    <span class="card__icon">${kindIcon(item.kind)}</span>
+      aria-label="${esc(item.name)}">
+    <span class="card__icon">${kindIcon(item.kind)}${locked ? LOCK_ICON : ""}</span>
     <span class="card__name">${esc(item.name)}</span>
     <span class="card__meta">${counter}</span>
-    <span class="card__note">${label}</span>
   </button>`;
+}
+
+/** Почему сейчас нельзя строить, одной фразой. Пустая строка — можно. */
+export function whyLocked(item: PanelItem, state: PanelState): string {
+  if (!item.unlocked) {
+    return `Нужна ратуша ${item.unlockAt} уровня${state.townhallLevel > 0 ? `, у вас ${state.townhallLevel}` : ""}`;
+  }
+  if (item.limit !== null && item.built >= item.limit) return `Лимит: уже ${item.built} из ${item.limit}`;
+  if (state.noBuilders) return "Все строители заняты";
+  return "";
+}
+
+/**
+ * Подсказка при наведении: что за здание, что делает, чего стоит и почему нельзя.
+ * Считается на клиенте из тех же данных, что и проверка перед постройкой.
+ */
+export function tooltipHtml(item: PanelItem, state: PanelState): string {
+  const def = BUILDING_DEFS[item.kind];
+  const about = BUILDING_ABOUT[item.kind] ?? "";
+  const why = whyLocked(item, state);
+  const cells = shapeCells(def.shape);
+  const cost = costFor(item.kind, 1);
+  const minutes = Math.max(1, Math.round(buildSeconds(item.kind, 1) / 60));
+  const have = state.resources as unknown as Record<string, number>;
+
+  const costText = Object.entries(cost)
+    .map(([k, v]) => `${v} ${RES_LABEL[k] ?? k}`)
+    .join(" · ");
+  const missing = Object.entries(cost)
+    .filter(([k, need]) => (have[k] ?? 0) < (need ?? 0))
+    .map(([k, need]) => `${RES_LABEL[k] ?? k}: нужно ${need ?? 0}, есть ${have[k] ?? 0}`);
+
+  const facts = [
+    `<b>${cells}</b> ${cells === 1 ? "клетка" : cells < 5 ? "клетки" : "клеток"}`,
+    item.needsWater ? "<b>у воды</b>" : "",
+    // Ноль осмысленного не несёт (здание ещё закрыто) — не показываем.
+    item.limit !== null && item.limit > 0 ? `лимит <b>${item.built}/${item.limit}</b>` : "",
+    `открывается с ратуши <b>${item.unlockAt}</b>`,
+  ].filter(Boolean).join(" · ");
+
+  return `<div class="tip" role="tooltip">
+    <div class="tip__head"><span class="tip__name">${esc(item.name)}</span>
+      <span class="tip__cat">${esc(CATEGORY_NAMES[def.category])}</span></div>
+    ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
+    <p class="tip__facts">${facts}</p>
+    ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${minutes} мин</span></p>` : ""}
+    ${why ? `<p class="tip__why">${LOCK_ICON}<span>${esc(why)}</span></p>` : ""}
+    ${missing.length ? `<p class="tip__miss">Не хватает: ${esc(missing.join(", "))}</p>` : ""}
+  </div>`;
 }
 
 /** Сколько осталось до момента, коротко: «4:12» или «2 ч 05». */

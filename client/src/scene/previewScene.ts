@@ -81,6 +81,12 @@ export class PreviewScene {
   private ghostMats: { ok: StandardMaterial; bad: StandardMaterial } | null = null;
   /** Клетки острова, которые можно застроить. Пересчитывается при смене острова. */
   private buildableCache: Set<string> | null = null;
+  /** Здания, которые сейчас строятся: полупрозрачный корпус и леса. */
+  private readonly underConstruction = new Set<string>();
+  /** Каркасные рёбра строящегося здания. */
+  private readonly scaffolds = new Map<string, Mesh>();
+  /** Общий материал строящегося корпуса. */
+  private scaffoldMat: StandardMaterial | null = null;
   /** Метки стройки над зданиями: id -> плоскость с текстурой и срок окончания. */
   private shoreStyle: ShoreStyle = "current";
   private buildLabels = new Map<string, { plane: Mesh; tex: DynamicTexture; finishesAt: number; text: string }>();
@@ -655,6 +661,9 @@ export class PreviewScene {
 
   clearBuildings() {
     this.cancelSession();
+    for (const scaffold of this.scaffolds.values()) scaffold.dispose();
+    this.scaffolds.clear();
+    this.underConstruction.clear();
     for (const mesh of this.buildingMeshes.values()) {
       this.shadows.removeShadowCaster(mesh);
       mesh.dispose();
@@ -701,6 +710,70 @@ export class PreviewScene {
     if (s.id !== null) this.buildingMeshes.get(s.id)?.setEnabled(true);
     this.session = null;
     this.ghost?.setEnabled(false);
+  }
+
+  /** Здание строится или готово: вид меняется без перезагрузки. */
+  setBuildingState(id: string, building: boolean) {
+    if (building) this.underConstruction.add(id);
+    else this.underConstruction.delete(id);
+    this.syncBuilding(id);
+  }
+
+  /** Материал строящегося корпуса: полупрозрачный, тёплый. */
+  private makeScaffoldMat(): StandardMaterial {
+    const mat = new StandardMaterial("scaffoldBody", this.scene);
+    mat.diffuseColor = Color3.FromHexString("#8A7A5E");
+    mat.emissiveColor = Color3.FromHexString("#8A7A5E").scale(0.25);
+    mat.alpha = 0.45;
+    mat.specularColor = Color3.Black();
+    return mat;
+  }
+
+  /** Каркас строящегося здания: стойки по углам, обвязки и средний «этаж». */
+  private ensureScaffold(id: string): void {
+    if (this.scaffolds.has(id)) return;
+    const building = this.buildingMeshes.get(id);
+    if (!building) return;
+
+    const size = building.getBoundingInfo().boundingBox.extendSize;
+    const w = size.x * 2 + 0.16;
+    const h = size.y * 2;
+    const d = size.z * 2 + 0.16;
+    const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+    const ring = (y: number): Vector3[] => [
+      v(-w / 2, y, -d / 2), v(w / 2, y, -d / 2), v(w / 2, y, d / 2), v(-w / 2, y, d / 2), v(-w / 2, y, -d / 2),
+    ];
+
+    const lines = MeshBuilder.CreateLineSystem(
+      `scaffold_${id}`,
+      {
+        lines: [
+          [v(-w / 2, -h / 2, -d / 2), v(-w / 2, h / 2, -d / 2)],
+          [v(w / 2, -h / 2, -d / 2), v(w / 2, h / 2, -d / 2)],
+          [v(-w / 2, -h / 2, d / 2), v(-w / 2, h / 2, d / 2)],
+          [v(w / 2, -h / 2, d / 2), v(w / 2, h / 2, d / 2)],
+          ring(h / 2),
+          ring(-h / 2),
+          ring(0),
+        ],
+      },
+      this.scene,
+    );
+    lines.color = Color3.FromHexString("#E8C57A");
+    lines.isPickable = false;
+    lines.parent = building;
+    this.scaffolds.set(id, lines);
+  }
+
+  /** Убрать каркас и вернуть обычный корпус. */
+  private clearScaffold(id: string): void {
+    const scaffold = this.scaffolds.get(id);
+    if (scaffold) {
+      scaffold.dispose();
+      this.scaffolds.delete(id);
+    }
+    const mesh = this.buildingMeshes.get(id);
+    if (mesh) mesh.material = this.buildingMaterial();
   }
 
   /** Лежит ли точка (экранная) внутри панели строительства. */
@@ -822,6 +895,15 @@ export class PreviewScene {
     }
     this.placeMesh(mesh, p.anchor, p.rot, kind);
     mesh.setEnabled(true);
+
+    // Строящееся видно сразу: полупрозрачный корпус и жёлтые леса.
+    if (this.underConstruction.has(id)) {
+      this.scaffoldMat ??= this.makeScaffoldMat();
+      if (mesh.material !== this.scaffoldMat) mesh.material = this.scaffoldMat;
+      this.ensureScaffold(id);
+    } else {
+      this.clearScaffold(id);
+    }
   }
 
   /** Подпись стройки над зданием: «4:12» или «1 ч 03». Текст обновляется каждую секунду. */
@@ -1021,6 +1103,7 @@ export class PreviewScene {
     for (const b of list) {
       const kind = (b.kind as BuildingKind) ?? "townhall";
       // Строящееся здание получает метку с оставшимся временем.
+      if (b.status === "building") this.underConstruction.add(b.id);
       if (b.status === "building" && b.finishesAt) this.setBuildLabel(b.id, new Date(b.finishesAt).getTime());
       this.buildingKinds.set(b.id, kind);
       this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation, shapeOf(kind));
@@ -1059,6 +1142,8 @@ export class PreviewScene {
   }
 
   removeBuilding(id: string) {
+    this.clearScaffold(id);
+    this.underConstruction.delete(id);
     this.layout.remove(id);
     this.buildingKinds.delete(id);
     const mesh = this.buildingMeshes.get(id);
