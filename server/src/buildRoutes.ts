@@ -76,6 +76,15 @@ export function registerBuildRoutes(app: FastifyInstance, deps: { build: BuildSe
     },
   );
 
+  app.post<{ Params: { id: string } }>(
+    "/me/buildings/:id/upgrade",
+    { schema: { params: { type: "object", required: ["id"], properties: { id: idParam } } } },
+    async (req) => {
+      const userId = await currentUserId(req.headers.authorization);
+      return build.upgrade(userId, req.params.id);
+    },
+  );
+
   app.delete<{ Params: { id: string } }>(
     "/me/buildings/:id",
     { schema: { params: { type: "object", required: ["id"], properties: { id: idParam } } } },

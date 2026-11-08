@@ -38,7 +38,10 @@ import { islandSilhouette } from "./silhouette";
 import {
   BUILDING_DEFS,
   BUILDING_KINDS,
+  buildSeconds,
+  costFor,
   defOf,
+  isDecor,
   isUnlocked,
   maxCountFor,
   shapeCells,
@@ -875,6 +878,8 @@ function showIsland(islandId: string): void {
     noBuilders: false,
     nextFreeAt: null,
     building: null,
+    selected: null,
+    selectedInfo: null,
     buildMode: false,
     resources: {},
     storageLimit: 0,
@@ -928,8 +933,24 @@ function showIsland(islandId: string): void {
     panel.freeCells = Math.max(0, stats.buildable - used);
   };
 
+  /** Колесо мыши по панели прокручивает ряд карточек и категории вбок. */
+  panelEl.addEventListener(
+    "wheel",
+    (e) => {
+      const row = panelEl.querySelector<HTMLElement>(".panel__cards");
+      if (!row) return;
+      // Вертикальное колесо — в горизонталь; горизонтальное трекпада работает как есть.
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        row.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+
   const drawPanel = () => {
     rebuildItems();
+    panel.selectedInfo = selectedInfo();
     renderPanel(panelEl, panel);
     bindPanel();
   };
@@ -950,6 +971,32 @@ function showIsland(islandId: string): void {
     });
 
     // Покупка декора в магазине.
+    panelEl.querySelector<HTMLButtonElement>('[data-act="upgrade"]')?.addEventListener("click", () => {
+      void upgradeSelected();
+    });
+    panelEl.querySelector<HTMLButtonElement>('[data-act="close-building"]')?.addEventListener("click", () => {
+      panel.selected = null;
+      drawPanel();
+    });
+
+    // Купленный декор в строительстве: берём в руку, как обычное здание.
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-decor]").forEach((btn) => {
+      btn.onclick = () => {
+        const kind = btn.dataset.decor as BuildingKind;
+        const d = panel.decor.find((x) => x.kind === kind);
+        if (!d || d.inPanel <= 0) return;
+        if (!scene.isBuildMode) {
+          panel.tab = "build";
+          panel.open = true;
+          syncBuildMode();
+        }
+        scene.setBuildingKind(kind);
+        panel.held = kind;
+        setError("");
+        drawPanel();
+      };
+    });
+
     panelEl.querySelectorAll<HTMLButtonElement>("[data-buy]").forEach((btn) => {
       btn.onclick = async () => {
         const kind = btn.dataset.buy!;
@@ -1168,6 +1215,43 @@ function showIsland(islandId: string): void {
   };
 
   /** Сохраняет постановку. При отказе убирает здание, которого нет в базе. */
+  /** Данные выбранного здания для панели: что за здание, уровень, стройка, цена улучшения. */
+  const selectedInfo = (): PanelState["selectedInfo"] => {
+    if (!panel.selected) return null;
+    const b = serverBuildings.find((x) => x.id === panel.selected);
+    if (!b) return null;
+    const def = BUILDING_DEFS[b.kind as BuildingKind];
+    if (!def || isDecor(b.kind)) return null;
+    const next = b.level + 1;
+    const canNext = b.status === "ready" && next <= def.maxLevel;
+    const cost = canNext ? costFor(b.kind as BuildingKind, next) : {};
+    return {
+      id: b.id,
+      name: def.name,
+      level: b.level,
+      maxLevel: def.maxLevel,
+      status: b.status,
+      finishesAt: b.finishesAt,
+      nextCost: cost,
+      nextSeconds: canNext ? buildSeconds(b.kind as BuildingKind, next) : 0,
+      canUpgrade: canNext,
+    };
+  };
+
+  /** Улучшить выбранное здание на один уровень: сервер проверит строителя и ресурсы. */
+  const upgradeSelected = async () => {
+    const id = panel.selected;
+    if (!id) return;
+    try {
+      await authed("POST", `/me/buildings/${id}/upgrade`);
+      setError("");
+    } catch (err) {
+      setError(errorText(err));
+    }
+    await reloadBuildings();
+    await reloadPlayer();
+  };
+
   const persistPlace = async (placed: {
     id: string;
     anchorI: number;
@@ -1233,6 +1317,12 @@ function showIsland(islandId: string): void {
   };
 
   scene.onBuildingPlaced = persistPlace;
+
+  // Выбор готового здания вне режима строительства — панель здания в подвале.
+  scene.onBuildingPick = (id) => {
+    panel.selected = id;
+    drawPanel();
+  };
 
   // Причина красного призрака — в подвале панели, одной строкой.
   const PREVIEW_TEXT = (p: NonNullable<PanelState["problem"]>) => PreviewScene.problemText(p);

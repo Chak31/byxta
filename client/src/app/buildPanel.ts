@@ -36,6 +36,18 @@ export interface PanelItem {
   needsWater: boolean;
 }
 
+export interface SelectedInfo {
+  id: string;
+  name: string;
+  level: number;
+  maxLevel: number;
+  status: "building" | "ready";
+  finishesAt: string | null;
+  nextCost: Partial<Record<string, number>>;
+  nextSeconds: number;
+  canUpgrade: boolean;
+}
+
 export interface PanelState {
   /** Панель развёрнута (true) или свёрнута в полоску вкладок (false). */
   open: boolean;
@@ -53,6 +65,10 @@ export interface PanelState {
   noBuilders: boolean;
   /** Когда освободится ближайший строитель, ISO. */
   nextFreeAt: string | null;
+  /** Выбранное здание (id) для панели здания. null — ничего не выбрано. */
+  selected: string | null;
+  /** Выбранное здание для панели здания. null — ничего не выбрано. */
+  selectedInfo: SelectedInfo | null;
   /** Ближайшая стройка: что строится и когда закончится. null — ничего не строится. */
   building: { name: string; finishesAt: string } | null;
   /** Включён ли режим строительства: подсвечиваем вкладку и показываем «Готово». */
@@ -79,6 +95,9 @@ const TAB_NAMES: Record<PanelTab, string> = {
 };
 
 /** Названия декора для магазина: вид → подпись. */
+/** Короткие названия ресурсов для подсказок. */
+const RES_NAME: Record<string, string> = { wood: "дерева", cloth: "ткани", metal: "металла", provisions: "провизии", gold: "золота", dubloons: "дублонов" };
+
 const DECOR_LABEL: Record<string, string> = {
   decor_palm: "Пальма",
   decor_statue: "Статуя",
@@ -223,6 +242,17 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   const holdHint = state.held
     ? `<span class="panel__hold">в руках: ${esc(defOf(state.held)?.name ?? state.held)}</span>`
     : "";
+  // Панель здания: что за здание, уровень, стройка или цена улучшения.
+  const si = state.selectedInfo;
+  const buildingPanel = si
+    ? si.status === "building" && si.finishesAt
+      ? `<span class="panel__sel"><b>${esc(si.name)}</b> · строится · ${untilText(si.finishesAt)}</span>`
+      : `<span class="panel__sel"><b>${esc(si.name)}</b> · ур. ${si.level}/${si.maxLevel}</span>` +
+        (si.canUpgrade
+          ? `<button type="button" class="panel__upgrade" data-act="upgrade">Улучшить до ${si.level + 1} · ${Object.entries(si.nextCost).map(([k, v]) => `${v} ${RES_NAME[k] ?? k}`).join(" ")} · ${Math.round(si.nextSeconds / 60)} мин</button>`
+          : "") +
+        `<button type="button" class="panel__close" data-act="close-building" title="Закрыть">×</button>`
+    : "";
   const buildingHint = state.building
     ? `<span class="panel__building">строится: ${esc(state.building.name)} · ${untilText(state.building.finishesAt)}</span>`
     : "";
@@ -245,6 +275,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       <span class="panel__free">свободно ${state.freeCells} из ${state.totalCells} клеток</span>
       ${builderHint}
       ${buildingHint}
+      ${buildingPanel}
       ${holdHint}
       <span class="panel__problem">${state.problem ? esc(SITING_TEXT[state.problem]) : ""}</span>
       ${doneButton}

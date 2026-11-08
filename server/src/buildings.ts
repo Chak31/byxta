@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { getIsland } from "@buhta/shared/island";
-import { Layout, type Rotation } from "@buhta/shared/placement";
+import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
 import {
   BUILDING_KINDS,
   buildSeconds,
@@ -15,9 +15,10 @@ import {
   type Resource,
 } from "@buhta/shared/buildingKinds";
 import type { Cell } from "@buhta/shared/build";
+import type { BuildingShape } from "@buhta/shared/buildingKinds";
 import { buildableSetOf, touchesWater } from "@buhta/shared/siting";
 import type { Db } from "./db";
-import { buildings, builders, resources, users } from "./schema";
+import { buildings, builders, decorInventory, resources, users } from "./schema";
 
 export { BUILDING_KINDS, type BuildingKind };
 
@@ -173,6 +174,56 @@ export function createBuildService(db: Db) {
     if (!inside) throw new BuildError(400, "out_of_bounds");
   }
 
+  /** Поставить купленный декор: сразу готов, без строителей и стройки. */
+async function placeDecor(
+  userId: string,
+  islandId: string,
+  input: { id?: string; kind: BuildingKind; anchorI: number; anchorJ: number; rot: Rotation },
+  d: { shape: BuildingShape },
+): Promise<BuildingRecord> {
+  const [inv] = await db
+    .select({ purchased: decorInventory.purchased })
+    .from(decorInventory)
+    .where(and(eq(decorInventory.userId, userId), eq(decorInventory.kind, input.kind)))
+    .limit(1);
+  const bought = inv?.purchased ?? 0;
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(buildings)
+    .where(and(eq(buildings.userId, userId), eq(buildings.kind, input.kind)));
+  if (bought - n <= 0) throw new BuildError(409, "no_decor_in_panel");
+
+  const buildable = buildableSetOf(ISLAND_SIZE, getIsland(islandId));
+  const anchor = { i: input.anchorI, j: input.anchorJ };
+  const { layout } = await loadLayout(userId);
+  if (!layout.canPlace(anchor, input.rot, ISLAND_SIZE, getIsland(islandId), d.shape)) {
+    throw new BuildError(409, "cell_occupied");
+  }
+  // Клетка должна быть на суше (правило острова), как и у остальных зданий.
+  for (const c of footprintCells(anchor, input.rot, d.shape)) {
+    if (!buildable.has(`${c.i},${c.j}`)) throw new BuildError(409, "not_buildable");
+  }
+
+  const now = new Date();
+  const [row] = await db
+    .insert(buildings)
+    .values({
+      id: input.id ?? randomUUID(),
+      userId,
+      islandId,
+      kind: input.kind,
+      anchorI: input.anchorI,
+      anchorJ: input.anchorJ,
+      rot: input.rot,
+      level: 1,
+      status: "ready",
+      startedAt: now,
+      finishesAt: now,
+    })
+    .returning();
+  return toRecord(row!);
+}
+
   return {
     async list(userId: string): Promise<{ buildings: BuildingRecord[]; builders: BuilderState }> {
       await settleFinished(userId);
@@ -214,6 +265,12 @@ export function createBuildService(db: Db) {
 
       const d = defOf(input.kind);
       if (!d) throw new BuildError(400, "unknown_kind");
+
+      // Декор не строится: его покупают и ставят сразу. Ни ратуша, ни строители,
+      // ни стройка ему не нужны — только купленный экземпляр и свободная клетка.
+      if (isDecorKind(input.kind)) {
+        return placeDecor(userId, islandId, input, d);
+      }
 
       const townhall = await townhallLevel(userId);
       // Без ратуши строить можно только её саму.
@@ -264,6 +321,43 @@ export function createBuildService(db: Db) {
         })
         .returning();
       return toRecord(row!);
+    },
+
+    /**
+     * Улучшить готовое здание на один уровень. Занимает строителя и ресурсы,
+     * пока идёт стройка, здание остаётся на старом уровне и видно как «строится».
+     */
+    async upgrade(userId: string, id: string): Promise<BuildingRecord> {
+      if (!id) throw new BuildError(404, "building_not_found");
+      const [row] = await db
+        .select()
+        .from(buildings)
+        .where(and(eq(buildings.id, id), eq(buildings.userId, userId)))
+        .limit(1);
+      if (!row) throw new BuildError(404, "building_not_found");
+      if (isDecorKind(row.kind)) throw new BuildError(409, "not_upgradable");
+      if (row.status !== "ready") throw new BuildError(409, "still_building");
+
+      const d = defOf(row.kind);
+      if (!d) throw new BuildError(400, "unknown_kind");
+      if (row.level >= d.maxLevel) throw new BuildError(409, "max_level");
+
+      const next = row.level + 1;
+      const busy = await builderState(userId);
+      if (busy.used >= busy.total) throw new BuildError(409, "no_builders");
+
+      const cost = costFor(row.kind, next);
+      if (!(await canAfford(userId, cost))) throw new BuildError(402, "not_enough_resources");
+      await spend(userId, cost);
+
+      const now = new Date();
+      const finishes = new Date(now.getTime() + buildSeconds(row.kind, next) * 1000);
+      const [updated] = await db
+        .update(buildings)
+        .set({ status: "building", startedAt: now, finishesAt: finishes })
+        .where(eq(buildings.id, id))
+        .returning();
+      return toRecord(updated!);
     },
 
     async move(

@@ -78,6 +78,9 @@ export class PreviewScene {
   private ghostMats: { ok: StandardMaterial; bad: StandardMaterial } | null = null;
   /** Клетки острова, которые можно застроить. Пересчитывается при смене острова. */
   private buildableCache: Set<string> | null = null;
+  /** Выбор готового здания вне режима строительства: панель здания. */
+  onBuildingPick?: (id: string | null) => void;
+
   /** Перетаскивание: нажали на здании и ещё не сдвинули дальше порога. */
   private dragStart: { x: number; y: number; id: string } | null = null;
   /** Исходная чувствительность камеры, чтобы вернуть после жеста. */
@@ -493,6 +496,9 @@ export class PreviewScene {
     // строить, но не забивает остров. Свечение почти убрано, прозрачность ниже.
     mat.diffuseColor = Color3.FromHexString("#5FA8B8");
     mat.emissiveColor = Color3.FromHexString("#5FA8B8").scale(0.08);
+    // Без блика и отражения: сетка — подсказка, а не поверхность.
+    mat.specularColor = Color3.Black();
+    mat.reflectionTexture = null;
     mat.alpha = 0.12;
     mat.backFaceCulling = false;
     quad.material = mat;
@@ -577,7 +583,13 @@ export class PreviewScene {
   }
 
   private onTap() {
-    if (!this.buildMode) return;
+    if (!this.buildMode) {
+      // Вне режима строительства клик по зданию — выбрать его для панели здания.
+      const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
+      const id = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name.slice(BUILDING_PREFIX.length) : null;
+      this.onBuildingPick?.(id);
+      return;
+    }
     if (this.session) {
       this.commitSession();
       return;
