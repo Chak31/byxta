@@ -48,6 +48,7 @@ import {
 import {
   cardStateOf,
   renderPanel,
+  untilText,
   type PanelState,
   type PanelTab,
 } from "./buildPanel";
@@ -834,9 +835,7 @@ function showIsland(islandId: string): void {
 
   ui.innerHTML = `
     <div class="hud">
-      <div class="hud__left">
-        <div class="hud__res" id="hudRes"></div>
-      </div>
+      <div class="hud__res" id="hudRes"></div>
       <div class="hud__right">
         <span class="hud__clock" id="gameClock">--:--</span>
         <button type="button" id="menuToggle" class="hud__icon" aria-label="Меню" aria-expanded="false">
@@ -875,6 +874,7 @@ function showIsland(islandId: string): void {
     totalCells: 0,
     noBuilders: false,
     nextFreeAt: null,
+    building: null,
     buildMode: false,
     resources: {},
     storageLimit: 0,
@@ -940,6 +940,7 @@ function showIsland(islandId: string): void {
     panelEl.querySelector<HTMLButtonElement>('[data-act="collapse"]')?.addEventListener("click", (e) => {
       e.stopPropagation();
       panel.open = !panel.open;
+      syncBuildMode();
       drawPanel();
     });
 
@@ -970,15 +971,12 @@ function showIsland(islandId: string): void {
         if (tab === "build") {
           // Вкладка «Строить» только включает режим. Выход — «Готово», B или Esc:
           // случайный клик по вкладке не должен выбрасывать из строительства.
-          if (!scene.isBuildMode) enterBuildMode();
-          else {
-            panel.tab = "build";
-            drawPanel();
-          }
+          enterBuildMode();
           return;
         }
-        // Смена вкладки не меняет режим строительства. Открытость — только стрелкой.
+        // Режим строительства живёт только на вкладке «Строить».
         panel.tab = tab;
+        syncBuildMode();
         drawPanel();
       };
     });
@@ -1021,21 +1019,26 @@ function showIsland(islandId: string): void {
   };
 
   /** Войти в режим строительства: сетка, карточки, руки пусты. */
+  /**
+   * Режим строительства активен только пока открыта вкладка «Строить»
+   * и панель раскрыта. Смена вкладки и сворачивание выключают его.
+   * Единая точка правды: всё остальное вызывает эту функцию.
+   */
+  const syncBuildMode = () => {
+    const on = panel.open && panel.tab === "build";
+    scene.setBuildMode(on);
+    panel.buildMode = on;
+    if (!on) panel.held = null;
+  };
   const enterBuildMode = () => {
-    scene.setBuildMode(true);
-    panel.held = null;
-    panel.buildMode = true;
     panel.tab = "build";
-    // Карточки строительства нужны открытыми: без раскрытой панели их не нажать.
-    // Сворачивать и разворачивать дальше может только стрелка.
     panel.open = true;
+    syncBuildMode();
     drawPanel();
   };
-
-  /** Выйти из режима строительства и свернуть панель. */
   const exitBuildMode = () => {
-    scene.setBuildMode(false);
     panel.held = null;
+    scene.setBuildMode(false);
     panel.buildMode = false;
     drawPanel();
   };
@@ -1135,8 +1138,8 @@ function showIsland(islandId: string): void {
     const b = panel.builders;
     box.innerHTML =
       res +
-      `<span class="hud__item hud__item--builders${b.used >= b.total ? " is-full" : ""}" title="Строители">
-        <i aria-hidden="true">🔨</i>${b.used}/${b.total}
+      `<span class="hud__item hud__item--builders${b.used >= b.total ? " is-full" : ""}" title="Строители: свободны / всего">
+        <i aria-hidden="true">🔨</i>${b.total - b.used}/${b.total}
       </span>`;
   };
 
@@ -1148,6 +1151,16 @@ function showIsland(islandId: string): void {
       scene.loadBuildings(data.buildings);
       panel.noBuilders = data.builders.used >= data.builders.total;
       panel.nextFreeAt = data.builders.nextFreeAt;
+      // Что строится и когда закончится ближайшая стройка — для подвала панели.
+      const building = data.buildings
+        .filter((b) => b.status === "building" && b.finishesAt)
+        .sort((a, b) => new Date(a.finishesAt!).getTime() - new Date(b.finishesAt!).getTime())[0];
+      panel.building = building
+        ? { name: BUILDING_DEFS[building.kind as BuildingKind]?.name ?? building.kind, finishesAt: building.finishesAt! }
+        : null;
+      // Ближайшее окончание стройки — по нему будем перечитывать список.
+      const ends = data.buildings.map((b) => b.finishesAt).filter((t): t is string => !!t).map((t) => new Date(t).getTime());
+      nextFinishAt = ends.length ? Math.min(...ends) : null;
       drawPanel();
     } catch {
       /* без сохранённых построек играть можно */
@@ -1324,6 +1337,24 @@ function showIsland(islandId: string): void {
   // а ратуша не видна и не нажимается.
   void reloadBuildings();
   void reloadPlayer();
+
+  // Таймеры стройки: раз в секунду перерисовываем подсказку и подвал,
+  // а когда стройка заканчивается — перечитываем постройки с сервера.
+  let nextFinishAt: number | null = null;
+  window.setInterval(() => {
+    if (nextFinishAt !== null && Date.now() >= nextFinishAt) {
+      nextFinishAt = null;
+      void reloadBuildings();
+      void reloadPlayer();
+      return;
+    }
+    // Тикают только тексты таймеров: полная перерисовка сбивала бы прокрутку.
+    if (panel.building || panel.noBuilders) {
+      // Обновляем только строку таймера в подвале: полная перерисовка сбивала бы прокрутку.
+      const timer = panelEl.querySelector<HTMLElement>(".panel__building, .panel__warn");
+      if (timer && panel.building) timer.textContent = `строится: ${panel.building.name} · ${untilText(panel.building.finishesAt)}`;
+    }
+  }, 1000);
   window.addEventListener("beforeunload", () => window.clearInterval(worldTimer));
 
   // Изменения уходят на сервер. Без входа менять нельзя, поэтому ошибки молчим.

@@ -874,13 +874,14 @@ input[type="text"]:focus {
 
 .hud {
   position: fixed;
-  top: 14px;
-  left: 14px;
-  right: 14px;
+  top: 8px;
+  left: 8px;
+  right: 8px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 11px 16px;
+  justify-content: center;
+  gap: 16px;
+  padding: 6px 12px;
   background: rgba(8, 24, 40, 0.78);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -900,7 +901,7 @@ input[type="text"]:focus {
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
-  width: min(1180px, calc(100vw - 28px));
+  width: min(1480px, calc(100vw - 16px));
   height: 218px;
   box-sizing: border-box;
   display: flex;
@@ -1258,10 +1259,21 @@ input[type="text"]:focus {
 
 .hud__res {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 14px;
   align-items: center;
   font-size: 12.5px;
+  min-width: 0;
+}
+
+/* Время и настройки — в одну строку справа. */
+.hud__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
 }
 
 /* Одна ячейка ресурса: иконка и «380 / 2 000». */

@@ -80,6 +80,8 @@ export class PreviewScene {
   private buildableCache: Set<string> | null = null;
   /** Перетаскивание: нажали на здании и ещё не сдвинули дальше порога. */
   private dragStart: { x: number; y: number; id: string } | null = null;
+  /** Исходная чувствительность камеры, чтобы вернуть после жеста. */
+  private cameraSens = { x: 1000, y: 1000 };
   /** Порог в пикселях: меньше — это клик, а не перетаскивание. */
   private static readonly DRAG_PX = 6;
   /** Почему призрак сейчас красный. null — можно. Читает панель для подсказки. */
@@ -165,6 +167,7 @@ export class PreviewScene {
     );
     this.canvasEl = canvas;
     this.camera.attachControl(canvas, true);
+    this.cameraSens = { x: this.camera.angularSensibilityX, y: this.camera.angularSensibilityY };
     this.camera.panningSensibility = 0;
     this.camera.lowerBetaLimit = 0.34;
     this.camera.upperBetaLimit = 1.44;
@@ -616,25 +619,43 @@ export class PreviewScene {
   private beginDrag(id: string) {
     const p = this.layout.get(id);
     if (!p) return;
+    // Пока тянем здание, камера не должна вращаться за тем же жестом.
+    this.lockCameraRotate(true);
     this.session = { id, anchor: p.anchor, rot: p.rot, kind: this.buildingKinds.get(id) ?? "townhall" };
     this.buildingMeshes.get(id)?.setEnabled(false);
     this.updateGhost();
   }
 
+  /**
+   * Блокирует вращение камеры на время жеста. Не отключаем управление целиком:
+   * иначе порядок событий ломается, а камера продолжает ловить нажатие.
+   */
+  private lockCameraRotate(locked: boolean) {
+    this.camera.angularSensibilityX = locked ? Number.MAX_VALUE : this.cameraSens.x;
+    this.camera.angularSensibilityY = locked ? Number.MAX_VALUE : this.cameraSens.y;
+  }
+
   /** Нажатие: если под курсором готовое здание в режиме строительства — готовимся тащить. */
   private onPointerDown() {
-    if (!this.buildMode || this.session) return;
+    if (!this.buildMode) return;
+    // Уже тащим или переносим другое здание — второй жест не начинаем.
+    if (this.session?.id) return;
     const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
     if (!pick?.hit || !pick.pickedMesh) return;
     const id = pick.pickedMesh.name.slice(BUILDING_PREFIX.length);
     if (!this.layout.get(id)) return;
+    // Пустая сессия нового здания мешает начать перетаскивание — убираем её.
+    // Призрак вернётся, когда игрок выберет вид в панели.
+    this.cancelSession();
     this.dragStart = { x: this.scene.pointerX, y: this.scene.pointerY, id };
+    this.lockCameraRotate(true);
   }
 
   /** Отпускание: если тащили — ставим на место под курсором или возвращаем. */
   private onPointerUp() {
     const d = this.dragStart;
     this.dragStart = null;
+    this.lockCameraRotate(false);
     if (!d || !this.buildMode) return;
     // Короткий тап без сдвига — это обычный клик (onTap), а не перетаскивание.
     const moved = Math.hypot(this.scene.pointerX - d.x, this.scene.pointerY - d.y);
@@ -674,6 +695,8 @@ export class PreviewScene {
     if (!mesh) {
       mesh = MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, dims, this.scene);
       mesh.material = this.buildingMaterial();
+      // Без этого здание не находится выбором (pick), и перетаскивание не начинается.
+      mesh.isPickable = true;
       this.shadows.addShadowCaster(mesh);
       this.buildingMeshes.set(id, mesh);
     }
@@ -786,8 +809,11 @@ export class PreviewScene {
    * Выключение убирает подсветку, но не трогает уже поставленные здания.
    */
   setBuildMode(enabled: boolean) {
+    if (this.buildMode === enabled) return;
     this.buildMode = enabled;
     this.setBuildableVisible(enabled);
+    // При выходе из режима сбрасываем перетаскивание: иначе призрак останется в руке.
+    if (!enabled) this.dragStart = null;
     // Вход в режим строительства не берёт здание в руку: сначала игрок
     // выбирает его в панели. Иначе непонятно, что уже выбрано.
     this.cancelSession();

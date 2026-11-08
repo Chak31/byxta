@@ -53,6 +53,8 @@ export interface PanelState {
   noBuilders: boolean;
   /** Когда освободится ближайший строитель, ISO. */
   nextFreeAt: string | null;
+  /** Ближайшая стройка: что строится и когда закончится. null — ничего не строится. */
+  building: { name: string; finishesAt: string } | null;
   /** Включён ли режим строительства: подсвечиваем вкладку и показываем «Готово». */
   buildMode: boolean;
   /** Ресурсы: ключ — вид ресурса, значение — сколько есть. */
@@ -221,6 +223,9 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   const holdHint = state.held
     ? `<span class="panel__hold">в руках: ${esc(defOf(state.held)?.name ?? state.held)}</span>`
     : "";
+  const buildingHint = state.building
+    ? `<span class="panel__building">строится: ${esc(state.building.name)} · ${untilText(state.building.finishesAt)}</span>`
+    : "";
   const builderHint = state.noBuilders
     ? `<span class="panel__warn">все строители заняты${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}</span>`
     : "";
@@ -239,6 +244,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
     <div class="panel__foot">
       <span class="panel__free">свободно ${state.freeCells} из ${state.totalCells} клеток</span>
       ${builderHint}
+      ${buildingHint}
       ${holdHint}
       <span class="panel__problem">${state.problem ? esc(SITING_TEXT[state.problem]) : ""}</span>
       ${doneButton}
@@ -276,7 +282,7 @@ function cardHtml(item: PanelItem, state: PanelState): string {
 }
 
 /** Сколько осталось до момента, коротко: «4:12» или «2 ч 05». */
-function untilText(iso: string): string {
+export function untilText(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now();
   if (ms <= 0) return "освободился";
   const total = Math.floor(ms / 1000);
@@ -285,4 +291,23 @@ function untilText(iso: string): string {
   const s = total % 60;
   if (h > 0) return `${h} ч ${String(m).padStart(2, "0")}`;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/**
+ * Обновить только таймеры в подвале, не перерисовывая панель.
+ * Полная перерисовка раз в секунду сбивала бы прокрутку карточек и фокус.
+ */
+export function refreshTimers(container: HTMLElement, state: PanelState): void {
+  const building = container.querySelector<HTMLElement>(".panel__building");
+  if (building) {
+    building.textContent = state.building
+      ? `строится: ${state.building.name} · ${untilText(state.building.finishesAt)}`
+      : "";
+  }
+  const warn = container.querySelector<HTMLElement>(".panel__warn");
+  if (warn) {
+    warn.textContent = state.noBuilders
+      ? `все строители заняты${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}`
+      : "";
+  }
 }
