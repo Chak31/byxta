@@ -2144,7 +2144,9 @@ input[type="text"]:focus {
    ============================================================ */
 
 .panel {
-  height: 226px;
+  /* Высота по содержимому: шапка в одну строку + карточки. */
+  height: auto;
+  min-height: 150px;
   gap: 10px;
   padding: 12px 16px 14px;
   background:
@@ -2343,107 +2345,748 @@ input[type="text"]:focus {
 }
 
 /* ============================================================
-   Тултип карточки: что за здание, что делает, почему нельзя.
+   Окно здания: крупное, по центру экрана.
+   Тёмное стекло, крупные числа, видимый прогресс стройки.
    ============================================================ */
 
-.tip-host {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
+/* Сквозь весь слой окна мышь идёт к сцене; ловит только само окно.
+   Селектор усилен через #ui: иначе правило «#ui > * { pointer-events: auto }»
+   перебивает и окно накрывает весь экран. */
+#ui > .bld-host {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
   pointer-events: none;
-  z-index: 40;
+  z-index: 45;
 }
 
-.tip {
-  position: absolute;
-  left: var(--tip-left, 0);
-  bottom: var(--tip-bottom, 100%);
-  width: 280px;
-  box-sizing: border-box;
-  padding: 12px 14px;
+#ui > .bld-host > .bld {
+  pointer-events: auto;
+}
+
+.bld-host.is-open {
+  pointer-events: none;
+  /* Затемнение только вокруг окна, не на весь экран: остров должен быть виден. */
+  background: radial-gradient(60% 60% at 50% 50%, rgba(3, 10, 18, 0.25), transparent 70%);
+}
+
+.bld {
+  pointer-events: auto;
+  width: min(560px, calc(100vw - 40px));
+  max-height: min(78vh, 720px);
+  display: flex;
+  flex-direction: column;
   color: #dcecf4;
   background:
-    radial-gradient(120% 120% at 0% 0%, rgba(30, 70, 96, 0.6), transparent 65%),
-    linear-gradient(180deg, rgba(11, 27, 42, 0.99), rgba(7, 18, 30, 0.995));
+    radial-gradient(120% 100% at 50% 0%, rgba(32, 74, 104, 0.5), transparent 62%),
+    linear-gradient(180deg, rgba(10, 26, 41, 0.97), rgba(6, 16, 27, 0.985));
   border: 1px solid rgba(147, 230, 244, 0.22);
+  border-radius: 22px;
+  box-shadow:
+    0 40px 90px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(0, 0, 0, 0.4) inset,
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  overflow: hidden;
+  animation: bld-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bld-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.bld__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.bld__name {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.bld__sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #9dbccb;
+}
+
+.bld__level b {
+  color: #e8f6fb;
+  font-size: 14px;
+}
+
+.bld__badge {
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.bld__badge--build {
+  color: #1b1200;
+  background: linear-gradient(180deg, #f3d6a0, #e0b878);
+}
+
+.bld__badge--ready {
+  color: #04241a;
+  background: linear-gradient(180deg, #a8ecc8, #6fd6a4);
+}
+
+.bld__close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  font-size: 20px;
+  line-height: 1;
+  color: #9dbccb;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 130ms ease;
+}
+
+.bld__close:hover {
+  color: #fff;
+  background: rgba(240, 120, 100, 0.28);
+  border-color: rgba(240, 120, 100, 0.5);
+}
+
+.bld__body {
+  padding: 16px 20px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bld__about {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b7d2df;
+}
+
+.bld__section {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 14px;
-  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+}
+
+.bld__h {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7fb3c8;
+}
+
+/* --- характеристики --- */
+
+.bld__stats {
+  display: grid;
+  gap: 8px;
+}
+
+.bld__stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.bld__stat-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #b7d2df;
+}
+
+.bld__stat-value {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  color: #e8f6fb;
+  font-variant-numeric: tabular-nums;
+}
+
+.bld__arrow {
+  color: #6fd6a4;
+  font-size: 12px;
+}
+
+.bld__soon {
+  padding: 1px 6px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #f0c07a;
+  background: rgba(240, 192, 122, 0.14);
+  border-radius: 5px;
+}
+
+.bld__stat--soon .bld__stat-value {
+  color: #90a9b8;
+}
+
+/* --- прогресс стройки --- */
+
+.bld__progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #b7d2df;
+}
+
+.bld__progress-left {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 15px;
+  color: #f3d6a0;
+}
+
+.bld__bar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.bld__bar-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f3d6a0, #8fe3f1 70%, #6fd6a4);
+  box-shadow: 0 0 14px rgba(143, 227, 241, 0.4);
+  transition: width 260ms linear;
+}
+
+.bld__progress-note {
+  font-size: 11.5px;
+  color: #8fb0c1;
+}
+
+/* --- улучшение --- */
+
+.bld__upgrade-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #e8f6fb;
+}
+
+.bld__upgrade-time {
+  font-size: 12px;
+  font-weight: 500;
+  color: #8fb0c1;
+}
+
+.bld__costs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.bld__cost {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #cfe4ee;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+}
+
+.bld__cost.is-lack {
+  color: #f0a08a;
+  border-color: rgba(240, 160, 138, 0.35);
+  background: rgba(240, 160, 138, 0.1);
+}
+
+.bld__cost i {
+  font-style: normal;
+  opacity: 0.75;
+}
+
+.bld__action {
+  padding: 11px 16px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #04202b;
+  background: linear-gradient(180deg, #93e6f4, #4fc3da);
+  border: none;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.bld__action:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(79, 195, 218, 0.35);
+}
+
+.bld__action--ghost {
+  color: #cfd7dd;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.bld__action--ghost:hover {
+  box-shadow: none;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.bld__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.bld__tab {
+  padding: 9px 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #9dbccb;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.bld__tab.is-on {
+  color: #04202b;
+  background: linear-gradient(180deg, #a5ecf7, #5fc9dd);
+  border-color: transparent;
+}
+
+.bld__done,
+.bld__hint {
+  margin: 0;
+  font-size: 12px;
+  color: #8fb0c1;
+}
+
+/* --- исследования внутри окна --- */
+
+.bld__research {
+  padding: 0 20px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.bld__research .research {
+  position: static;
+  max-height: none;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.bld__research .research__head {
+  display: none;
+}
+
+/* --- тултип: вне панели, поэтому не обрезается --- */
+
+.tip-host {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.tip-host .tip {
+  position: fixed;
+  left: var(--tip-left, 0);
+  top: var(--tip-top, 0);
+  width: 320px;
+  transform: translateY(-100%);
   opacity: 0;
-  transform: translateY(6px);
   transition: opacity 130ms ease, transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+  background:
+    radial-gradient(120% 120% at 0% 0%, rgba(34, 78, 106, 0.96), transparent 70%),
+    linear-gradient(180deg, rgba(12, 30, 46, 0.985), rgba(8, 20, 33, 0.99));
+  border: 1px solid rgba(147, 230, 244, 0.3);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
 }
 
 .tip-host.is-on .tip {
   opacity: 1;
+}
+
+/* Над карточкой поднимаем на высоту самого тултипа; под ней — без подъёма. */
+.tip-host.is-below .tip {
   transform: translateY(0);
 }
 
-.tip__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+.tip-host.is-on.is-below .tip {
+  transform: translateY(0);
 }
 
-.tip__name {
-  font-size: 13.5px;
-  font-weight: 700;
+.tip-host .tip__name {
+  font-size: 15px;
 }
 
-.tip__cat {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #7fb3c8;
+.tip-host .tip__about {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #c8dfe9;
 }
 
-.tip__about {
-  margin: 0 0 8px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #b7d2df;
+.tip-host .tip__facts,
+.tip-host .tip__cost {
+  font-size: 12.5px;
+  color: #a6c3d2;
 }
 
-.tip__facts,
-.tip__cost {
-  margin: 0 0 6px;
-  font-size: 11.5px;
-  color: #93b3c4;
+.tip-host .tip__why {
+  font-size: 12.5px;
 }
 
-.tip__cost span {
-  color: #8fb0c1;
-}
+/* --- капсула «Закончить строительство» над панелью --- */
 
-.tip__facts b,
-.tip__cost b {
-  color: #cfe4ee;
-  font-weight: 600;
-}
-
-.tip__why {
+.build-exit {
+  position: fixed;
+  left: 50%;
+  bottom: 212px;
+  transform: translateX(-50%);
+  z-index: 32;
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 8px 0 0;
-  padding-top: 8px;
-  font-size: 12px;
-  color: #f3d6a0;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 9px;
+  padding: 11px 22px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #04202b;
+  background: linear-gradient(180deg, #a5ecf7, #4fc3da);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  box-shadow: 0 14px 34px rgba(79, 195, 218, 0.4), 0 2px 0 rgba(255, 255, 255, 0.25) inset;
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
+  animation: build-exit-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.tip__why .card__lock {
-  position: static;
-  width: 15px;
-  height: 15px;
+.build-exit:hover {
+  transform: translateX(-50%) translateY(-2px);
+  box-shadow: 0 18px 40px rgba(79, 195, 218, 0.5);
+}
+
+.build-exit[hidden] {
+  display: none;
+}
+
+@keyframes build-exit-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+/* ============================================================
+   Шапка панели: вкладки и категории в одну линию,
+   сворачивание — в правом верхнем углу панели.
+   ============================================================ */
+
+.panel {
+  /* Полупрозрачная панель: сквозь неё видно воду и остров. */
+  background:
+    radial-gradient(120% 140% at 50% 0%, rgba(24, 58, 84, 0.42), transparent 62%),
+    linear-gradient(180deg, rgba(9, 24, 38, 0.78), rgba(6, 16, 27, 0.86));
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+
+.panel__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
+  padding-right: 34px;
+  overflow: hidden;
+}
+
+.panel__head .panel__tabs {
+  margin-right: 0;
+  flex: 0 0 auto;
+  /* В шапке линия под вкладками не нужна: она сдвигала категории вниз. */
+  padding-bottom: 0;
+  border-bottom: none;
+  align-self: center;
+}
+
+.panel__head .panel__cats {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  /* Компенсируем паддинг вкладок: иначе категории ниже. */
+  margin-top: -9px;
+  gap: 6px;
+  flex: 0 1 auto;
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.panel__head .panel__cats::-webkit-scrollbar {
+  display: none;
+}
+
+/* Сворачивание: круг в правом верхнем углу панели, а не среди вкладок. */
+.panel__collapse {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
   margin: 0;
+  padding: 0;
+  color: #9dbccb;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.panel__collapse:hover {
+  color: #d6ecf5;
+  background: rgba(147, 230, 244, 0.18);
+  border-color: rgba(147, 230, 244, 0.4);
+}
+
+.panel[data-state="collapsed"] .panel__collapse svg {
+  transform: rotate(180deg);
+}
+
+/* Вкладки крупнее: категории ушли в ту же строку, место освободилось. */
+.panel__head .panel__tab {
+  padding: 7px 16px;
+  font-size: 13.5px;
+}
+
+.panel[data-state="collapsed"] {
+  min-height: 0;
+  height: 58px;
+}
+
+/* ============================================================
+   Магазин: свои карточки вместо строительных.
+   ============================================================ */
+
+.shop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.shop__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.shop__card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.025));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  transition: border-color 130ms ease, background 130ms ease;
+}
+
+.shop__card:hover {
+  border-color: rgba(147, 230, 244, 0.32);
+  background: linear-gradient(180deg, rgba(147, 230, 244, 0.1), rgba(147, 230, 244, 0.03));
+}
+
+.shop__icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  color: #cfe4ee;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+}
+
+.shop__icon svg {
+  width: 30px;
+  height: 22px;
+}
+
+.shop__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.shop__name {
+  margin: 0 0 3px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e8f6fb;
+}
+
+.shop__about {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #9dbccb;
+}
+
+.shop__own {
+  margin: 0;
+  font-size: 10.5px;
+  color: #7f9dad;
+}
+
+.shop__buy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
   flex: 0 0 auto;
 }
 
-.tip__miss {
-  margin: 6px 0 0;
+.shop__price {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f3d6a0;
+  font-variant-numeric: tabular-nums;
+}
+
+.shop__price i {
+  font-style: normal;
+  opacity: 0.8;
+}
+
+.shop__button {
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #04202b;
+  background: linear-gradient(180deg, #93e6f4, #4fc3da);
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.shop__button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(79, 195, 218, 0.35);
+}
+
+.shop__button:disabled {
+  color: #a9bcc7;
+  background: rgba(255, 255, 255, 0.07);
+  cursor: not-allowed;
+}
+
+.shop__card.is-poor {
+  opacity: 0.85;
+}
+
+/* ============================================================
+   Панель отладки: вкладки вместо одной длинной колонки.
+   ============================================================ */
+
+.debug__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 11px;
+}
+
+.debug__tab {
+  flex: 1 1 auto;
+  padding: 5px 8px;
+  font: inherit;
   font-size: 11.5px;
-  color: #f0a08a;
+  font-weight: 600;
+  color: #93b3c4;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.debug__tab:hover {
+  color: #d6ecf5;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.debug__tab.is-on {
+  color: #04202b;
+  background: linear-gradient(180deg, #93e6f4, #4fc3da);
+}
+
+.debug__grant {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.debug__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: #e8f6fb;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+.debug__grant button {
+  flex: 0 0 auto;
 }

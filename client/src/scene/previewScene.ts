@@ -19,16 +19,14 @@ import "@babylonjs/core/Culling/ray.js";
 import "@babylonjs/core/Rendering/depthRendererSceneComponent.js";
 
 import { buildTerrain } from "../core/terrain";
-import { DEFAULT_ISLAND_ID, buildableCells, getIsland, islandRadius, type IslandSpec } from "@buhta/shared/island";
+import { DEFAULT_ISLAND_ID, buildableCells, getIsland, type IslandSpec } from "@buhta/shared/island";
 import {
   COLOR_PRESETS,
   POLAR_RADIUS,
-  buildFoam,
   buildWater,
   createSeabedFadeMaterial,
   type ColorPresetName,
   type HorizonMode,
-  type ShoreStyle,
   type SkyOptions,
   type WaterHandle,
 } from "../core/waterSurface";
@@ -37,7 +35,7 @@ import { advanceClock, lunarDaysUntil, moonAt, sunAt } from "@buhta/shared/gamet
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
 import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
-import { heightOf, shapeCells, shapeOf, defOf, isDecor, type BuildingKind } from "@buhta/shared/buildingKinds";
+import { heightOf, shapeCells, shapeOf, defOf, isDecor, buildSeconds, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { DEFENSE_RANGE } from "@buhta/shared/research";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
@@ -73,7 +71,6 @@ export class PreviewScene {
   private gridMesh: Mesh | null = null;
   private buildMesh: Mesh | null = null;
   private water: WaterHandle | null = null;
-  private foam: Mesh | null = null;
   private readonly layout = new Layout();
   private readonly buildingMeshes = new Map<string, Mesh>();
   private buildingMat: StandardMaterial | null = null;
@@ -88,8 +85,10 @@ export class PreviewScene {
   /** Общий материал строящегося корпуса. */
   private scaffoldMat: StandardMaterial | null = null;
   /** Метки стройки над зданиями: id -> плоскость с текстурой и срок окончания. */
-  private shoreStyle: ShoreStyle = "current";
-  private buildLabels = new Map<string, { plane: Mesh; tex: DynamicTexture; finishesAt: number; text: string }>();
+  private buildLabels = new Map<
+    string,
+    { plane: Mesh; tex: DynamicTexture; finishesAt: number; text: string; duration: number; lastPct: number }
+  >();
 
   /** Декор отпустили над панелью строительства: снять с острова, в панель. */
   onDropToPanel?: (id: string) => void;
@@ -286,7 +285,6 @@ export class PreviewScene {
     this.applyTerrain();
     this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
     this.buildWaterSurface();
-    this.buildFoamRing();
 
     // Пользователь тянет мышь — покачивание отпускает камеру, иначе они борются за alpha.
     canvas.addEventListener("pointerdown", () => this.stopCameraDrift());
@@ -474,7 +472,6 @@ export class PreviewScene {
     this.clearBuildings();
     this.applyTerrain();
     this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
-    this.buildFoamRing();
     this.water?.setIsland(this.island);
   }
 
@@ -484,22 +481,9 @@ export class PreviewScene {
     this.water?.setSky(patch);
   }
 
-  private buildFoamRing() {
-    this.foam?.dispose();
-    const island = this.island;
-    this.foam = buildFoam(this.scene, this.size, (theta) => islandRadius(island, theta), this.shoreStyle);
-  }
 
-  /** Текущий вариант береговой линии (для отладочной панели). */
-  get shoreStyleName(): ShoreStyle {
-    return this.shoreStyle;
-  }
 
-  /** Вариант береговой линии. Смена пересобирает пену сразу, без перезагрузки. */
-  setShoreStyle(style: ShoreStyle) {
-    this.shoreStyle = style;
-    this.buildFoamRing();
-  }
+
 
   private applyTerrain() {
     if (this.terrainMesh) this.shadows.removeShadowCaster(this.terrainMesh);
@@ -664,6 +648,13 @@ export class PreviewScene {
     for (const scaffold of this.scaffolds.values()) scaffold.dispose();
     this.scaffolds.clear();
     this.underConstruction.clear();
+    // Метки стройки держат ссылку на меш здания: без очистки они переживают
+    // перечитывание списка и новые таблички уже не создаются.
+    for (const label of this.buildLabels.values()) {
+      label.plane.dispose();
+      label.tex.dispose();
+    }
+    this.buildLabels.clear();
     for (const mesh of this.buildingMeshes.values()) {
       this.shadows.removeShadowCaster(mesh);
       mesh.dispose();
@@ -845,7 +836,13 @@ export class PreviewScene {
     // Декор, отпущенный над панелью, уходит на хранение — независимо от того,
     // успела ли начаться сессия перетаскивания.
     const moved = Math.hypot(this.scene.pointerX - d.x, this.scene.pointerY - d.y);
-    if (moved < PreviewScene.DRAG_PX) return;
+    if (moved < PreviewScene.DRAG_PX) {
+      // Короткий тап по зданию в режиме строительства — это выбор, а не перенос:
+      // иначе окно здания нельзя открыть, пока панель в режиме «Строить».
+      this.showRange(d.id);
+      this.onBuildingPick?.(d.id);
+      return;
+    }
     const overPanel = this.isOverPanel(this.scene.pointerX, this.scene.pointerY);
     if (overPanel && isDecor(this.kindOf(d.id) ?? "")) {
       this.cancelSession();
@@ -907,7 +904,7 @@ export class PreviewScene {
   }
 
   /** Подпись стройки над зданием: «4:12» или «1 ч 03». Текст обновляется каждую секунду. */
-  setBuildLabel(id: string, finishesAt: number) {
+  setBuildLabel(id: string, finishesAt: number, duration = 60) {
     const mesh = this.buildingMeshes.get(id);
     if (!mesh) return;
     let label = this.buildLabels.get(id);
@@ -926,10 +923,11 @@ export class PreviewScene {
       mat.backFaceCulling = false;
       mat.disableLighting = true;
       plane.material = mat;
-      label = { plane, tex, finishesAt, text: "" };
+      label = { plane, tex, finishesAt, text: "", duration, lastPct: -1 };
       this.buildLabels.set(id, label);
     }
     label.finishesAt = finishesAt;
+    label.duration = Math.max(1, duration);
     this.paintBuildLabel(id);
   }
 
@@ -939,8 +937,12 @@ export class PreviewScene {
     if (!label) return;
     const left = Math.max(0, Math.ceil((label.finishesAt - Date.now()) / 1000));
     const text = left === 0 ? "готово" : left >= 3600 ? `${Math.floor(left / 3600)} ч ${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-    if (text === label.text) return;
+    // Прогресс меняется плавно, поэтому перерисовываем не только по смене текста.
+    const total = Math.max(1, label.duration);
+    const pct = Math.min(1, Math.max(0, 1 - left / total));
+    if (text === label.text && Math.abs(pct - label.lastPct) < 0.004) return;
     label.text = text;
+    label.lastPct = pct;
     const ctx = label.tex.getContext();
     ctx.clearRect(0, 0, 256, 80);
     // Скруглённый фон без roundRect (его нет в типах ICanvasRenderingContext).
@@ -961,7 +963,38 @@ export class PreviewScene {
     ctx.font = "600 34px system-ui, sans-serif";
     // Центрируем вручную: выравнивание текста не объявлено в типах контекста.
     const w = ctx.measureText(text).width;
-    ctx.fillText(text, 128 - w / 2, 52);
+    ctx.fillText(text, 128 - w / 2, 46);
+
+    // Полоса: тёплая в начале, бирюзовая к концу, зелёная когда готово.
+    const barW = 200;
+    const barX = 128 - barW / 2;
+    const barY = 58;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.beginPath();
+    ctx.moveTo(barX + 4, barY);
+    ctx.lineTo(barX + barW - 4, barY);
+    ctx.quadraticCurveTo(barX + barW, barY, barX + barW, barY + 4);
+    ctx.quadraticCurveTo(barX + barW, barY + 8, barX + barW - 4, barY + 8);
+    ctx.lineTo(barX + 4, barY + 8);
+    ctx.quadraticCurveTo(barX, barY + 8, barX, barY + 4);
+    ctx.quadraticCurveTo(barX, barY, barX + 4, barY);
+    ctx.closePath();
+    ctx.fill();
+
+    const fill = left === 0 ? "#6FD6A4" : pct > 0.6 ? "#8FE3F1" : "#F3D6A0";
+    ctx.fillStyle = fill;
+    const fw = Math.max(3, barW * pct);
+    ctx.beginPath();
+    ctx.moveTo(barX + 4, barY);
+    ctx.lineTo(barX + fw - 4, barY);
+    ctx.quadraticCurveTo(barX + fw, barY, barX + fw, barY + 4);
+    ctx.quadraticCurveTo(barX + fw, barY + 8, barX + fw - 4, barY + 8);
+    ctx.lineTo(barX + 4, barY + 8);
+    ctx.quadraticCurveTo(barX, barY + 8, barX, barY + 4);
+    ctx.quadraticCurveTo(barX, barY, barX + 4, barY);
+    ctx.closePath();
+    ctx.fill();
+
     label.tex.update();
   }
 
@@ -1098,16 +1131,31 @@ export class PreviewScene {
   }
 
   /** Грузит сохранённые постройки с сервера и восстанавливает их в сцене. */
-  loadBuildings(list: Array<{ id: string; kind: string; anchorI: number; anchorJ: number; rot: number; status?: string; finishesAt?: string | null }>) {
+  loadBuildings(
+    list: Array<{
+      id: string;
+      kind: string;
+      anchorI: number;
+      anchorJ: number;
+      rot: number;
+      level?: number;
+      status?: string;
+      finishesAt?: string | null;
+    }>,
+  ) {
     this.clearBuildings();
     for (const b of list) {
       const kind = (b.kind as BuildingKind) ?? "townhall";
       // Строящееся здание получает метку с оставшимся временем.
       if (b.status === "building") this.underConstruction.add(b.id);
-      if (b.status === "building" && b.finishesAt) this.setBuildLabel(b.id, new Date(b.finishesAt).getTime());
       this.buildingKinds.set(b.id, kind);
       this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation, shapeOf(kind));
       this.syncBuilding(b.id);
+      // Метку ставим после меша: до него setBuildLabel не находит, к чему прицепиться.
+      if (b.status === "building" && b.finishesAt) {
+        const duration = buildSeconds(b.kind, Math.max(1, (b.level ?? 0) + 1));
+        this.setBuildLabel(b.id, new Date(b.finishesAt).getTime(), duration);
+      }
     }
   }
 

@@ -216,6 +216,20 @@ export function createPlayerService(db: Db) {
       return { gold: res?.gold ?? 0, dubloons: res?.dubloons ?? 0, items: await decorState(userId) };
     },
 
+    /** Прибавить ресурсы: только для отладочной панели. */
+    async grantResources(userId: string, patch: Record<string, number>) {
+      const allowed = ["wood", "cloth", "metal", "provisions", "gold", "dubloons"] as const;
+      const set: Record<string, unknown> = {};
+      for (const k of allowed) {
+        if (patch[k]) set[k] = sql`${resources[k]} + ${patch[k]}`;
+      }
+      if (Object.keys(set).length > 0) {
+        await db.update(resources).set(set).where(eq(resources.userId, userId));
+      }
+      const [row] = await db.select().from(resources).where(eq(resources.userId, userId)).limit(1);
+      return { resources: row };
+    },
+
     /** Удалить все постройки игрока. Только для отладки. */
     async wipe(userId: string) {
       const [row] = await db
@@ -308,6 +322,17 @@ export function registerPlayerRoutes(app: FastifyInstance, deps: Deps, service: 
   // Отладочные действия. Отдельный префикс /me/dev: путь /me/buildings/all
   // перехватился бы маршрутом /me/buildings/:id, зарегистрированным раньше.
   // В продакшене выключены: allowDevTools = DEV_EXPOSE_CODE.
+  /** Выдать ресурсы для тестов: только когда dev-инструменты разрешены. */
+  app.post<{ Body: Record<string, number> }>("/me/dev/grant", async (req, reply) => {
+    if (!deps.allowDevTools) return reply.code(403).send({ error: "dev_tools_disabled" });
+    const userId = await currentUserId(req.headers.authorization);
+    const patch: Record<string, number> = {};
+    for (const [k, v] of Object.entries(req.body ?? {})) {
+      if (typeof v === "number" && Number.isFinite(v) && v > 0) patch[k] = Math.floor(v);
+    }
+    return await service.grantResources(userId, patch);
+  });
+
   app.delete("/me/dev/buildings", async (req, reply) => {
     if (!deps.allowDevTools) return reply.code(403).send({ error: "dev_tools_disabled" });
     const userId = await currentUserId(req.headers.authorization);

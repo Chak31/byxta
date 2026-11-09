@@ -20,14 +20,7 @@ import {
 import type { PreviewScene } from "../scene/previewScene";
 import type { CoverMode, ColorPresetName } from "../core/waterSurface";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
-import { SHORE_STYLES, type ShoreStyle } from "../core/waterSurface";
 
-const SHORE_NAMES: Record<ShoreStyle, string> = {
-  current: "как было",
-  softSand: "мягкий песок",
-  thinLine: "тонкая линия",
-  none: "без пены",
-};
 
 const STORAGE_KEY = "buhta.debugPanel";
 
@@ -48,6 +41,8 @@ export interface DebugActions {
   wipeBuildings?: () => Promise<number>;
   /** Удалить весь купленный декор. Возвращает, сколько удалено. */
   wipeDecor?: () => Promise<number>;
+  /** Прибавить ресурсы: для быстрых тестов. */
+  grant?: (patch: Record<string, number>) => Promise<void>;
 }
 
 /** Быстрые точки суток: имя, часы. */
@@ -92,7 +87,20 @@ function timeLabel(hours: number): string {
   return `${formatGameTime(hours)} · ${phaseNameOf(hours)}`;
 }
 
+/** Короткие подписи ресурсов для кнопок выдачи. */
+const RES_SHORT: Record<string, string> = {
+  wood: "дер.",
+  cloth: "тк.",
+  metal: "мет.",
+  provisions: "пров.",
+  gold: "зол.",
+  dubloons: "дубл.",
+};
+
 export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {}): DebugPanel {
+  /** Активная вкладка отладки. Запоминается между перерисовками. */
+  let tab: "time" | "world" | "build" | "tests" = "time";
+
   const panel = document.createElement("aside");
   panel.className = "debug";
   panel.hidden = true;
@@ -112,7 +120,13 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         <button type="button" class="debug__hide" data-act="hide" title="Свернуть (&#92;)">×</button>
       </header>
 
-      <section class="debug__group">
+      <nav class="debug__tabs">
+        ${([["time", "Время"], ["world", "Мир"], ["build", "Постройки"], ["tests", "Тесты"]] as const)
+          .map(([id, name]) => `<button type="button" class="debug__tab${tab === id ? " is-on" : ""}" data-dtab="${id}">${name}</button>`)
+          .join("")}
+      </nav>
+
+      <section class="debug__group" data-sec="time">
         <div class="debug__clock" id="dbgClock">${timeLabel(scene.hours)}</div>
         <div class="debug__meta" id="dbgMeta">
           день ${scene.days} · высота ${sun.elevation.toFixed(2)} · ночь ${sun.nightMix.toFixed(2)}
@@ -125,7 +139,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         </div>
       </section>
 
-      <section class="debug__group">
+      <section class="debug__group" data-sec="time">
         <span class="debug__label">Перемотка</span>
         <div class="debug__row">
           <button type="button" data-jump="-1">−1 ч</button>
@@ -138,7 +152,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         </div>
       </section>
 
-      <section class="debug__group">
+      <section class="debug__group" data-sec="time">
         <span class="debug__label">Ход времени</span>
         <div class="debug__row" data-seg="speed">
           ${[0, 1, 10, 60, 300]
@@ -150,7 +164,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         </div>
       </section>
 
-      <section class="debug__group">
+      <section class="debug__group" data-sec="time">
         <span class="debug__label">Дни и луна</span>
         <div class="debug__row">
           <button type="button" data-day="-1">−день</button>
@@ -167,7 +181,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         <div class="debug__note">цикл ${LUNAR_CYCLE_DAYS} дн. · день ${scene.days}</div>
       </section>
 
-      <section class="debug__group">
+      <section class="debug__group" data-sec="world">
         <span class="debug__label">Погода и вода</span>
         <div class="debug__row" data-seg="waves">
           ${WAVES.map((w) => `<button type="button" data-wave="${w}">${WAVE_NAMES[w]}</button>`).join("")}
@@ -183,7 +197,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         </div>
       </section>
 
-      <section class="debug__group">
+      <section class="debug__group" data-sec="build">
         <span class="debug__label">Здания</span>
         <div class="debug__row">
           <button type="button" class="debug__danger" data-act="wipe-buildings">Удалить все здания</button>
@@ -196,7 +210,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         </div>
       </section>
 
-      <section class="debug__group">
+      <section class="debug__group" data-sec="world">
         <span class="debug__label">Свет</span>
         <label class="debug__slider">Яркость солнца
           <input type="range" id="dbgSun" min="4" max="40" step="0.5" value="26">
@@ -209,24 +223,32 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
         </label>
       </section>
 
-      <section class="debug__group">
-        <span class="debug__label">Берег</span>
-        <div class="debug__row" id="dbgShore">
-          ${SHORE_STYLES.map((v) => `<button type="button" data-shore="${v}">${SHORE_NAMES[v]}</button>`).join("")}
+      <section class="debug__group" data-sec="tests">
+        <span class="debug__label">Ресурсы</span>
+        <div class="debug__row">
+          ${(["wood", "cloth", "metal", "provisions", "gold", "dubloons"] as const)
+            .map((k) => `<button type="button" data-grant="${k}" data-amount="1000">+1000 ${RES_SHORT[k]}</button>`)
+            .join("")}
         </div>
-        <div class="debug__note">вид полосы вокруг острова; переключается сразу</div>
+        <div class="debug__row">
+          <button type="button" data-grant-all="1000">Выдать всё по 1000</button>
+          <button type="button" data-grant-all="10000">по 10 000</button>
+        </div>
+        <div class="debug__grant">
+          <input type="number" id="dbgGrantAmount" class="debug__input" value="1000" min="1" max="10000000" step="100">
+          <button type="button" data-grant="gold" data-amount="custom">Выдать золото</button>
+        </div>
+        <div class="debug__note">прибавляется к текущему; только для тестов</div>
       </section>
+
     `;
 
-    bind();
-    panel.querySelectorAll<HTMLButtonElement>("[data-shore]").forEach((btn) => {
-      btn.onclick = () => {
-        const v = btn.dataset.shore as ShoreStyle;
-        scene.setShoreStyle(v);
-        panel.querySelectorAll<HTMLButtonElement>("[data-shore]").forEach((b) => b.classList.toggle("is-active", b === btn));
-      };
+    // Показываем только секции текущей вкладки.
+    panel.querySelectorAll<HTMLElement>("[data-sec]").forEach((sec) => {
+      sec.hidden = sec.dataset.sec !== tab;
     });
-    panel.querySelector<HTMLButtonElement>(`[data-shore="${scene.shoreStyleName}"]`)?.classList.add("is-active");
+
+    bind();
     syncSegments();
   };
 
@@ -268,6 +290,33 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
 
   const bind = () => {
     panel.querySelector('[data-act="hide"]')?.addEventListener("click", () => hide());
+
+    // Вкладки: показываем только секции активной.
+    panel.querySelectorAll<HTMLButtonElement>("[data-dtab]").forEach((b) => {
+      b.onclick = () => {
+        tab = b.dataset.dtab as typeof tab;
+        paint();
+      };
+    });
+
+    // Выдача ресурсов: прибавка к текущему, без перезагрузки страницы.
+    panel.querySelectorAll<HTMLButtonElement>("[data-grant]").forEach((b) => {
+      b.onclick = async () => {
+        if (!actions.grant) return;
+        const kind = b.dataset.grant!;
+        const amount = b.dataset.amount === "custom"
+          ? Math.max(1, Math.floor(Number(panel.querySelector<HTMLInputElement>("#dbgGrantAmount")?.value ?? "1000")))
+          : Number(b.dataset.amount ?? "1000");
+        await actions.grant({ [kind]: amount });
+      };
+    });
+    panel.querySelectorAll<HTMLButtonElement>("[data-grant-all]").forEach((b) => {
+      b.onclick = async () => {
+        if (!actions.grant) return;
+        const n = Number(b.dataset.grantAll ?? "1000");
+        await actions.grant({ wood: n, cloth: n, metal: n, provisions: n, gold: n });
+      };
+    });
 
     // Разрушительные действия: сначала подтверждение, потом запрос.
     panel.querySelector('[data-act="wipe-buildings"]')?.addEventListener("click", async () => {

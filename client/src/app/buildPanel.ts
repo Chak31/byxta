@@ -87,10 +87,8 @@ export interface PanelState {
   noBuilders: boolean;
   /** Когда освободится ближайший строитель, ISO. */
   nextFreeAt: string | null;
-  /** Выбранное здание (id) для панели здания. null — ничего не выбрано. */
+  /** Выбранное здание (id) для окна здания. null — ничего не выбрано. */
   selected: string | null;
-  /** Выбранное здание для панели здания. null — ничего не выбрано. */
-  selectedInfo: SelectedInfo | null;
   /** Ближайшая стройка: что строится и когда закончится. null — ничего не строится. */
   building: { name: string; finishesAt: string } | null;
   /** Включён ли режим строительства: подсвечиваем вкладку и показываем «Готово». */
@@ -119,8 +117,6 @@ const TAB_NAMES: Record<PanelTab, string> = {
 };
 
 /** Названия декора для магазина: вид → подпись. */
-/** Короткие названия ресурсов для подсказок. */
-const RES_NAME: Record<string, string> = { wood: "дерева", cloth: "ткани", metal: "металла", provisions: "провизии", gold: "золота", dubloons: "дублонов" };
 
 const DECOR_LABEL: Record<string, string> = {
   decor_palm: "Пальма",
@@ -186,18 +182,29 @@ function decorCardsHtml(state: PanelState): string {
   if (state.decor.length === 0) {
     return `<p class="panel__empty">Декор пока не завезли</p>`;
   }
-  return state.decor
-    .map((d) => {
-      const canBuy = state.gold >= d.price;
-      return `<div class="card card--shop${canBuy ? "" : " card--limit"}">
-        <span class="card__icon">${kindIcon(d.kind as BuildingKind)}</span>
-        <span class="card__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
-        <span class="card__meta">🪙 ${d.price}</span>
-        <span class="card__note">у вас ${d.purchased} · в панели ${d.inPanel}</span>
-        <button type="button" class="card__buy" data-buy="${d.kind}" ${canBuy ? "" : "disabled"}>Купить</button>
-      </div>`;
-    })
-    .join("");
+
+  const shopCard = (d: PanelState["decor"][number]) => {
+    const canBuy = state.gold >= d.price;
+    const about = BUILDING_ABOUT[d.kind] ?? "";
+    return `<article class="shop__card${canBuy ? "" : " is-poor"}">
+      <span class="shop__icon">${kindIcon(d.kind as BuildingKind)}</span>
+      <div class="shop__text">
+        <h4 class="shop__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</h4>
+        ${about ? `<p class="shop__about">${esc(about)}</p>` : ""}
+        <p class="shop__own">куплено ${d.purchased} · в панели ${d.inPanel}</p>
+      </div>
+      <div class="shop__buy">
+        <span class="shop__price"><i>◈</i> ${d.price}</span>
+        <button type="button" class="shop__button" data-buy="${d.kind}" ${canBuy ? "" : "disabled"}>
+          ${canBuy ? "Купить" : `не хватает ${d.price - state.gold}`}
+        </button>
+      </div>
+    </article>`;
+  };
+
+  return `<div class="shop">
+    <div class="shop__list">${state.decor.map(shopCard).join("")}</div>
+  </div>`;
 }
 
 /** Крупный значок вида: силуэт по форме здания. */
@@ -277,10 +284,9 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       const mode = t === "build" && state.buildMode && t !== state.tab ? " is-mode" : "";
       return `<button type="button" class="panel__tab${on}${mode}" data-tab="${t}">${TAB_NAMES[t]}</button>`;
     })
-    .join("")
-    // Кнопка сворачивания: стоит в правом углу полосы вкладок.
-    + `<button type="button" class="panel__collapse" data-act="collapse" title="Свернуть панель">${COLLAPSE_ICON}</button>`;
+    .join("");
 
+  // Категории стоят справа в той же строке, что вкладки, и только в строительстве.
   const cats =
     state.tab === "build"
       ? `<div class="panel__cats">${(Object.keys(CATEGORY_NAMES) as Array<BuildingCategory | "all">)
@@ -314,18 +320,6 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   const holdHint = state.held
     ? `<span class="panel__hold">в руках: ${esc(defOf(state.held)?.name ?? state.held)}</span>`
     : "";
-  // Панель здания: что за здание, уровень, стройка или цена улучшения.
-  const si = state.selectedInfo;
-  const buildingPanel = si
-    ? si.status === "building" && si.finishesAt
-      ? `<span class="panel__sel"><b>${esc(si.name)}</b> · строится · ${untilText(si.finishesAt)}</span>`
-      : `<span class="panel__sel"><b>${esc(si.name)}</b> · ур. ${si.level}/${si.maxLevel}</span>` +
-        (si.canUpgrade
-          ? `<button type="button" class="panel__upgrade" data-act="upgrade">Улучшить до ${si.level + 1} · ${Object.entries(si.nextCost).map(([k, v]) => `${v} ${RES_NAME[k] ?? k}`).join(" ")} · ${Math.round(si.nextSeconds / 60)} мин</button>`
-          : "") +
-        (si.isTownhall ? `<button type="button" class="panel__upgrade" data-act="research">Исследования</button>` : "") +
-        `<button type="button" class="panel__close" data-act="close-building" title="Закрыть">×</button>`
-    : "";
   const buildingHint = state.building
     ? `<span class="panel__building">строится: ${esc(state.building.name)} · ${untilText(state.building.finishesAt)}</span>`
     : "";
@@ -333,23 +327,22 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
     ? `<span class="panel__warn">все строители заняты${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}</span>`
     : "";
 
-  const doneButton = state.buildMode
-    ? `<button type="button" class="panel__done" data-act="done">Готово</button>`
-    : "";
+  // Выход из строительства — отдельная капсула над панелью (рисуется снаружи панели).
+  const doneButton = "";
 
   // Состояние панели берётся из модели: перерисовка не должна его сбрасывать.
   container.dataset.state = state.open ? "open" : "collapsed";
 
   container.innerHTML = `
-    ${state.research ? researchHtml(state.research) : ""}
-    <div class="panel__tabs">${tabs}</div>
-    ${cats}
+    <button type="button" class="panel__collapse" data-act="collapse" title="Свернуть панель">${COLLAPSE_ICON}</button>
+    <div class="panel__head">
+      <div class="panel__tabs">${tabs}</div>
+      ${cats}
+    </div>
     <div class="panel__cards" data-cards>${cards}</div>
     <div class="panel__foot">
-      <span class="panel__free">свободно ${state.freeCells} из ${state.totalCells} клеток</span>
       ${builderHint}
       ${buildingHint}
-      ${buildingPanel}
       ${holdHint}
       <span class="panel__problem">${state.problem ? esc(SITING_TEXT[state.problem]) : ""}</span>
       ${doneButton}

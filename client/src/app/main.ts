@@ -1,4 +1,6 @@
 import { PREVIEW_ISLANDS, getIsland } from "@buhta/shared/island";
+import { storageLimitBonus } from "@buhta/shared/research";
+import { buildingWindowHtml, buildDuration, type BuildingView } from "./buildingWindow";
 import { formatGameTime } from "@buhta/shared/gametime";
 import { START_ISLAND_INFO, islandFacts } from "./startIslands";
 import { PreviewScene } from "../scene/previewScene";
@@ -873,6 +875,13 @@ function showIsland(islandId: string): void {
       <button type="button" class="menu__item menu__item--danger" data-act="logout">${ICON_BACK}<span>Выйти</span></button>
     </div>
 
+    <button type="button" class="build-exit" data-act="done" hidden>
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Закончить строительство</span>
+    </button>
+
+    <div class="bld-host" id="bldHost"></div>
+
     <div class="panel" id="panel" data-state="collapsed">
       <p class="error panel__error" id="err"></p>
     </div>`;
@@ -895,7 +904,7 @@ function showIsland(islandId: string): void {
     nextFreeAt: null,
     building: null,
     selected: null,
-    selectedInfo: null,
+
     research: null,
     buildMode: false,
     townhallLevel: 0,
@@ -977,19 +986,124 @@ function showIsland(islandId: string): void {
   };
 
   /** Скрипт: данные ресурсов ещё не загружены — проверку не делаем, решит сервер. */
+  /** Данные для окна здания: пересчитываются при каждой перерисовке. */
+  let selectedView: BuildingView | null = null;
+
   const drawPanel = () => {
     rebuildItems();
-    panel.selectedInfo = selectedInfo();
+    selectedView = selectedInfo();
     renderPanel(panelEl, panel);
     bindPanel();
+    drawBuildingWindow();
+  };
+
+  /** Окно выбранного здания: крупно по центру, с исследованиями внутри ратуши. */
+  const drawBuildingWindow = () => {
+    const host = document.getElementById("bldHost");
+    if (!host) return;
+    const view = selectedView;
+
+    if (!view) {
+      host.classList.remove("is-open");
+      host.innerHTML = "";
+      return;
+    }
+    host.innerHTML = buildingWindowHtml(view, panel.resources, panel.research, {
+      gold: panel.gold,
+      townhallLevel: panel.townhallLevel,
+    });
+    host.classList.add("is-open");
+    bindBuildingWindow();
+    updateBuildingProgress();
+  };
+
+  /** Полоса прогресса окна: обновляем каждый кадр, пока окно открыто. */
+  const updateBuildingProgress = () => {
+    const bar = document.querySelector<HTMLElement>(".bld__bar-fill");
+    if (!bar) return;
+    const start = Number(bar.dataset.start ?? "0");
+    const duration = Number(bar.dataset.duration ?? "0");
+    if (!duration) return;
+    const passed = (Date.now() - start) / 1000;
+    const pct = Math.min(100, Math.max(0, (passed / duration) * 100));
+    bar.style.width = `${pct.toFixed(1)}%`;
+    const leftEl = document.querySelector<HTMLElement>(".bld__progress-left");
+    if (leftEl) {
+      const rest = Math.max(0, duration - passed);
+      const m = Math.floor(rest / 60);
+      const sec = Math.floor(rest % 60);
+      leftEl.textContent = rest <= 0 ? "готово" : `${m}:${String(sec).padStart(2, "0")}`;
+    }
+  };
+  window.setInterval(updateBuildingProgress, 250);
+
+  /** Обработчик кликов окна ставим один раз. */
+  let windowBound = false;
+
+  /**
+   * Кнопки окна здания. Один обработчик на документе: окно перерисовывается
+   * целиком, и привязка к самим кнопкам терялась при каждой перерисовке.
+   */
+  const bindBuildingWindow = () => {
+    if (windowBound) return;
+    windowBound = true;
+    document.addEventListener("click", (e) => {
+      const node = e.target as HTMLElement | null;
+      if (!node || !node.closest("#bldHost")) return;
+      const el = node.closest<HTMLElement>("[data-act],[data-research]");
+      if (!el) return;
+
+      const branch = el.dataset.research;
+      if (branch) {
+        void buyResearch(branch);
+        return;
+      }
+      const act = el.dataset.act;
+      if (act === "close-building") {
+        panel.selected = null;
+        panel.research = null;
+        drawPanel();
+      } else if (act === "upgrade") {
+        void upgradeSelected();
+      } else if (act === "remove-building") {
+        void removeSelected();
+      } else if (act === "research") {
+        void openResearch();
+      } else if (act === "research-close") {
+        panel.research = null;
+        drawPanel();
+      }
+    });
+  };;;
+
+  /** Убрать выбранный декор с острова в панель. */
+  const removeSelected = async () => {
+    const id = panel.selected;
+    if (!id) return;
+    try {
+      await authed("DELETE", `/me/buildings/${id}`);
+      scene.removeBuilding(id);
+      panel.selected = null;
+      setError("");
+    } catch (err) {
+      setError(errorText(err));
+    }
+    await reloadBuildings();
+    await reloadPlayer();
   };
 
   /** Обработчики на свежеотрисованную панель. */
   /** Тултип карточки: показываем при наведении и фокусе, прячем при уходе. */
+  let tipHost: HTMLDivElement | null = null;
   const bindTooltips = () => {
-    const tip = document.createElement("div");
-    tip.className = "tip-host";
-    panelEl.appendChild(tip);
+    // Подсказка живёт в body: панель обрезает всё, что выходит за её край.
+    if (!tipHost) {
+      tipHost = document.createElement("div");
+      tipHost.className = "tip-host";
+      document.body.appendChild(tipHost);
+    }
+    const tip = tipHost;
+    tip.innerHTML = "";
     let current: string | null = null;
 
     const show = (btn: HTMLElement) => {
@@ -1001,12 +1115,15 @@ function showIsland(islandId: string): void {
       tip.innerHTML = tooltipHtml(item, panel);
       tip.classList.add("is-on");
       // Ставим над карточкой, не выпуская за края панели.
+      // Ставим над карточкой; если сверху не влезает — под ней.
       const card = btn.getBoundingClientRect();
-      const host = panelEl.getBoundingClientRect();
-      const width = 280;
-      const left = Math.max(8, Math.min(card.left - host.left, host.width - width - 8));
+      const width = 320;
+      const left = Math.max(8, Math.min(card.left + card.width / 2 - width / 2, window.innerWidth - width - 8));
+      const above = card.top > 300;
       tip.style.setProperty("--tip-left", `${Math.round(left)}px`);
-      tip.style.setProperty("--tip-bottom", `${Math.round(host.bottom - card.top + 10)}px`);
+      tip.style.setProperty("--tip-top", `${Math.round(above ? card.top - 10 : card.bottom + 10)}px`);
+      tip.classList.toggle("is-below", !above);
+      tip.dataset.anchorX = String(Math.round(card.left + card.width / 2 - left));
     };
     const hide = () => {
       current = null;
@@ -1099,6 +1216,9 @@ function showIsland(islandId: string): void {
         }
         // Режим строительства живёт только на вкладке «Строить».
         panel.tab = tab;
+        // Ушли с «Строить» — окно здания закрываем: оно перекрывало бы панель.
+        panel.selected = null;
+        panel.research = null;
         syncBuildMode();
         drawPanel();
       };
@@ -1163,6 +1283,9 @@ function showIsland(islandId: string): void {
     const on = buildWanted && panel.open && panel.tab === "build";
     scene.setBuildMode(on);
     panel.buildMode = on;
+    // Капсула выхода видна только в режиме строительства.
+    const exitBtn = document.querySelector<HTMLButtonElement>(".build-exit");
+    if (exitBtn) exitBtn.hidden = !on;
     if (!on) {
       buildWanted = false;
       panel.held = null;
@@ -1303,33 +1426,43 @@ function showIsland(islandId: string): void {
       const ends = data.buildings.map((b) => b.finishesAt).filter((t): t is string => !!t).map((t) => new Date(t).getTime());
       nextFinishAt = ends.length ? Math.min(...ends) : null;
       drawPanel();
-    } catch {
-      /* без сохранённых построек играть можно */
+    } catch (err) {
+      // Раньше ошибка молча проглатывалась: окно не обновлялось без следа.
+      console.error("reloadBuildings:", err);
     }
   };
 
   /** Сохраняет постановку. При отказе убирает здание, которого нет в базе. */
   /** Данные выбранного здания для панели: что за здание, уровень, стройка, цена улучшения. */
-  const selectedInfo = (): PanelState["selectedInfo"] => {
+  /** Данные выбранного здания для окна. Декор тоже показываем: его можно убрать. */
+  const selectedInfo = (): BuildingView | null => {
     if (!panel.selected) return null;
     const b = serverBuildings.find((x) => x.id === panel.selected);
     if (!b) return null;
-    const def = BUILDING_DEFS[b.kind as BuildingKind];
-    if (!def || isDecor(b.kind)) return null;
+    const kind = b.kind as BuildingKind;
+    const def = BUILDING_DEFS[kind];
+    if (!def) return null;
+
     const next = b.level + 1;
-    const canNext = b.status === "ready" && next <= def.maxLevel;
-    const cost = canNext ? costFor(b.kind as BuildingKind, next) : {};
+    const canNext = b.status === "ready" && next <= def.maxLevel && !isDecor(kind);
     return {
       id: b.id,
+      kind,
       name: def.name,
       level: b.level,
       maxLevel: def.maxLevel,
       status: b.status,
       finishesAt: b.finishesAt,
-      nextCost: cost,
-      nextSeconds: canNext ? buildSeconds(b.kind as BuildingKind, next) : 0,
+      // Длительность текущей стройки: для новой постройки это время 1-го уровня,
+      // для улучшения — время следующего. Ровно то, что заказал сервер.
+      duration: buildDuration(kind, Math.max(1, b.level + 1)),
+      nextCost: canNext ? costFor(kind, next) : {},
+      nextSeconds: canNext ? buildSeconds(kind, next) : 0,
       canUpgrade: canNext,
-      isTownhall: b.kind === "townhall",
+      isTownhall: kind === "townhall",
+      removable: def.removable,
+      // Бонус склада виден, когда экран исследований уже загружен; иначе 1.
+      storageBonus: panel.research ? storageLimitBonus(panel.research.branches.find((b) => b.id === "storage")?.bought ?? 0) : 1,
     };
   };
 
@@ -1362,8 +1495,24 @@ function showIsland(islandId: string): void {
     const id = panel.selected;
     if (!id) return;
     try {
-      await authed("POST", `/me/buildings/${id}/upgrade`);
+      // Сервер возвращает обновлённую запись: применяем сразу, не дожидаясь перечитки.
+      const updated = await authed<BuildingDto>("POST", `/me/buildings/${id}/upgrade`);
+      const i = serverBuildings.findIndex((b) => b.id === updated.id);
+      if (i >= 0) serverBuildings[i] = updated;
       setError("");
+      // Улучшение тоже показываем на сцене: леса и таймер, как при новой постройке.
+      if (updated.status === "building") {
+        scene.setBuildingState(updated.id, true);
+        if (updated.finishesAt) {
+          // Улучшение идёт с текущего уровня: длительность — время следующего.
+          scene.setBuildLabel(
+            updated.id,
+            new Date(updated.finishesAt).getTime(),
+            buildDuration(updated.kind as BuildingKind, updated.level + 1),
+          );
+        }
+      }
+      drawPanel();
     } catch (err) {
       setError(errorText(err));
     }
@@ -1390,7 +1539,9 @@ function showIsland(islandId: string): void {
       if (created.status === "building") {
         // Сразу леса и таймер, не дожидаясь перечитки списка.
         scene.setBuildingState(placed.id, true);
-        if (created.finishesAt) scene.setBuildLabel(placed.id, new Date(created.finishesAt).getTime());
+        if (created.finishesAt) {
+          scene.setBuildLabel(placed.id, new Date(created.finishesAt).getTime(), buildDuration(placed.kind, 1));
+        }
       }
       // Руки пустеют, но режим остаётся: игрок часто ставит несколько
       // зданий подряд, и выходить после каждого — мучение.
@@ -1453,6 +1604,10 @@ function showIsland(islandId: string): void {
   };
 
   // Декор, которого тянем над панелью: подсвечиваем панель, что здание уйдёт на хранение.
+  document.querySelector<HTMLButtonElement>(".build-exit")?.addEventListener("click", () => exitBuildMode());
+
+  document.querySelector<HTMLButtonElement>(".build-exit")?.addEventListener("click", () => exitBuildMode());
+
   scene.onPanelHover = (over) => {
     panelEl.classList.toggle("is-drop-target", over);
   };
@@ -1542,6 +1697,11 @@ function showIsland(islandId: string): void {
   debugPanel?.destroy();
   debugPanel = mountDebugPanel(scene, {
     // Отладочные действия живут на сервере: удаляют и с острова, и из инвентаря.
+    grant: async (patch) => {
+      await authed("POST", "/me/dev/grant", patch);
+      await reloadPlayer();
+      drawPanel();
+    },
     wipeBuildings: async () => {
       const res = await authed<{ removed: number }>("DELETE", "/me/dev/buildings");
       scene.clearBuildings?.();
