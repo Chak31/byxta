@@ -836,13 +836,9 @@ export class PreviewScene {
     // Декор, отпущенный над панелью, уходит на хранение — независимо от того,
     // успела ли начаться сессия перетаскивания.
     const moved = Math.hypot(this.scene.pointerX - d.x, this.scene.pointerY - d.y);
-    if (moved < PreviewScene.DRAG_PX) {
-      // Короткий тап по зданию в режиме строительства — это выбор, а не перенос:
-      // иначе окно здания нельзя открыть, пока панель в режиме «Строить».
-      this.showRange(d.id);
-      this.onBuildingPick?.(d.id);
-      return;
-    }
+    // В режиме строительства окно зданий не открывается: здесь своя логика,
+    // и тап по зданию не должен ни выбирать его, ни показывать характеристики.
+    if (moved < PreviewScene.DRAG_PX) return;
     const overPanel = this.isOverPanel(this.scene.pointerX, this.scene.pointerY);
     if (overPanel && isDecor(this.kindOf(d.id) ?? "")) {
       this.cancelSession();
@@ -909,11 +905,11 @@ export class PreviewScene {
     if (!mesh) return;
     let label = this.buildLabels.get(id);
     if (!label) {
-      const plane = MeshBuilder.CreatePlane(`label_${id}`, { width: 2.2, height: 0.7 }, this.scene);
+      const plane = MeshBuilder.CreatePlane(`label_${id}`, { width: 1.9, height: 0.56 }, this.scene);
       plane.billboardMode = Mesh.BILLBOARDMODE_ALL;
       plane.isPickable = false;
       plane.parent = mesh;
-      plane.position.y = mesh.getBoundingInfo().boundingBox.extendSize.y + 1.2;
+      plane.position.y = mesh.getBoundingInfo().boundingBox.extendSize.y + 0.95;
       const tex = new DynamicTexture(`labelTex_${id}`, { width: 256, height: 80 }, this.scene, false);
       tex.hasAlpha = true;
       const mat = new StandardMaterial(`labelMat_${id}`, this.scene);
@@ -937,68 +933,49 @@ export class PreviewScene {
     if (!label) return;
     const left = Math.max(0, Math.ceil((label.finishesAt - Date.now()) / 1000));
     const text = left === 0 ? "готово" : left >= 3600 ? `${Math.floor(left / 3600)} ч ${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
-    // Прогресс меняется плавно, поэтому перерисовываем не только по смене текста.
     const total = Math.max(1, label.duration);
     const pct = Math.min(1, Math.max(0, 1 - left / total));
     if (text === label.text && Math.abs(pct - label.lastPct) < 0.004) return;
     label.text = text;
     label.lastPct = pct;
+
     const ctx = label.tex.getContext();
     ctx.clearRect(0, 0, 256, 80);
-    // Скруглённый фон без roundRect (его нет в типах ICanvasRenderingContext).
-    ctx.fillStyle = "rgba(7, 20, 33, 0.85)";
-    ctx.beginPath();
-    ctx.moveTo(18, 8);
-    ctx.lineTo(238, 8);
-    ctx.quadraticCurveTo(252, 8, 252, 22);
-    ctx.lineTo(252, 58);
-    ctx.quadraticCurveTo(252, 72, 238, 72);
-    ctx.lineTo(18, 72);
-    ctx.quadraticCurveTo(4, 72, 4, 58);
-    ctx.lineTo(4, 22);
-    ctx.quadraticCurveTo(4, 8, 18, 8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = left === 0 ? "#9fe8c0" : "#e8f6fb";
-    ctx.font = "600 34px system-ui, sans-serif";
-    // Центрируем вручную: выравнивание текста не объявлено в типах контекста.
+
+    // Фона нет: только цифры с обводкой. Пять таких надписей не забивают экран.
+    ctx.font = "600 30px system-ui, sans-serif";
     const w = ctx.measureText(text).width;
-    ctx.fillText(text, 128 - w / 2, 46);
+    const cx = 128;
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "rgba(4, 12, 20, 0.85)";
+    ctx.lineJoin = "round";
+    ctx.strokeText(text, cx - w / 2, 40);
+    ctx.fillStyle = left === 0 ? "#9FE8C0" : "#EAF6FB";
+    ctx.fillText(text, cx - w / 2, 40);
 
-    // Полоса: тёплая в начале, бирюзовая к концу, зелёная когда готово.
-    const barW = 200;
-    const barX = 128 - barW / 2;
-    const barY = 58;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
-    ctx.beginPath();
-    ctx.moveTo(barX + 4, barY);
-    ctx.lineTo(barX + barW - 4, barY);
-    ctx.quadraticCurveTo(barX + barW, barY, barX + barW, barY + 4);
-    ctx.quadraticCurveTo(barX + barW, barY + 8, barX + barW - 4, barY + 8);
-    ctx.lineTo(barX + 4, barY + 8);
-    ctx.quadraticCurveTo(barX, barY + 8, barX, barY + 4);
-    ctx.quadraticCurveTo(barX, barY, barX + 4, barY);
-    ctx.closePath();
-    ctx.fill();
-
-    const fill = left === 0 ? "#6FD6A4" : pct > 0.6 ? "#8FE3F1" : "#F3D6A0";
-    ctx.fillStyle = fill;
-    const fw = Math.max(3, barW * pct);
-    ctx.beginPath();
-    ctx.moveTo(barX + 4, barY);
-    ctx.lineTo(barX + fw - 4, barY);
-    ctx.quadraticCurveTo(barX + fw, barY, barX + fw, barY + 4);
-    ctx.quadraticCurveTo(barX + fw, barY + 8, barX + fw - 4, barY + 8);
-    ctx.lineTo(barX + 4, barY + 8);
-    ctx.quadraticCurveTo(barX, barY + 8, barX, barY + 4);
-    ctx.quadraticCurveTo(barX, barY, barX + 4, barY);
-    ctx.closePath();
-    ctx.fill();
+    // Тонкая полоса под цифрами, без подложки.
+    const barW = Math.max(46, w + 10);
+    const barX = cx - barW / 2;
+    const barY = 50;
+    ctx.fillStyle = "rgba(6, 18, 28, 0.6)";
+    ctx.fillRect(barX, barY, barW, 5);
+    ctx.fillStyle = left === 0 ? "#6FD6A4" : pct > 0.6 ? "#8FE3F1" : "#F3D6A0";
+    ctx.fillRect(barX, barY, Math.max(3, barW * pct), 5);
 
     label.tex.update();
   }
 
+
   /** Обновить все метки стройки; готовые убираем. Вызывается из сцены каждый кадр — дёшево. */
+  /** Снять табличку стройки: здание готово досрочно. */
+  removeBuildLabel(id: string) {
+    const label = this.buildLabels.get(id);
+    if (!label) return;
+    label.plane.dispose();
+    label.tex.dispose();
+    this.buildLabels.delete(id);
+  }
+
   private tickBuildLabels() {
     for (const [id, label] of this.buildLabels) {
       if (label.finishesAt <= Date.now()) {

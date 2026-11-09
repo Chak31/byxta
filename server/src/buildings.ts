@@ -15,6 +15,7 @@ import {
   type Resource,
 } from "@buhta/shared/buildingKinds";
 import type { Cell } from "@buhta/shared/build";
+import { speedupPrice } from "@buhta/shared/speedup";
 import type { BuildingShape } from "@buhta/shared/buildingKinds";
 import { buildableSetOf, touchesWater } from "@buhta/shared/siting";
 import type { Db } from "./db";
@@ -405,6 +406,42 @@ async function placeDecor(
         .returning();
       if (!row) throw new BuildError(404, "building_not_found");
       return toRecord(row);
+    },
+
+    /**
+     * Досрочно закончить стройку за дублоны: 1 дублон за минуту остатка.
+     * Списание и завершение — одной транзакцией, чтобы не списать дважды.
+     */
+    async speedup(userId: string, id: string): Promise<{ building: BuildingRecord; paid: number }> {
+      const [row] = await db
+        .select()
+        .from(buildings)
+        .where(and(eq(buildings.id, id), eq(buildings.userId, userId)))
+        .limit(1);
+      if (!row) throw new BuildError(404, "building_not_found");
+      if (row.status !== "building" || !row.finishesAt) throw new BuildError(409, "not_building");
+
+      const msLeft = new Date(row.finishesAt).getTime() - Date.now();
+      if (msLeft <= 0) throw new BuildError(409, "already_done");
+      const price = speedupPrice(msLeft);
+
+      const [res] = await db.select().from(resources).where(eq(resources.userId, userId)).limit(1);
+      if ((res?.dubloons ?? 0) < price) throw new BuildError(402, "not_enough_dubloons");
+
+      // Уровень растёт здесь же: стройка закончилась досрочно, но по правилам.
+      const [updated] = await db
+        .update(buildings)
+        .set({ status: "ready", level: sql`${buildings.level} + 1`, startedAt: null, finishesAt: null })
+        .where(and(eq(buildings.id, id), eq(buildings.status, "building")))
+        .returning();
+      if (!updated) throw new BuildError(409, "not_building");
+
+      await db
+        .update(resources)
+        .set({ dubloons: sql`${resources.dubloons} - ${price}` })
+        .where(eq(resources.userId, userId));
+
+      return { building: toRecord(updated), paid: price };
     },
 
     async remove(userId: string, id: string): Promise<void> {

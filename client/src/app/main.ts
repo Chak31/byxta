@@ -55,6 +55,8 @@ import {
   renderPanel,
   untilText,
   tooltipHtml,
+  decorTooltipHtml,
+  DECOR_LABEL,
   type PanelState,
   type ResearchView,
   type PanelTab,
@@ -877,7 +879,7 @@ function showIsland(islandId: string): void {
 
     <button type="button" class="build-exit" data-act="done" hidden>
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>Закончить строительство</span>
+      <span>Выйти из режима строительства</span>
     </button>
 
     <div class="bld-host" id="bldHost"></div>
@@ -997,6 +999,9 @@ function showIsland(islandId: string): void {
     drawBuildingWindow();
   };
 
+  /** Подпись последней отрисовки окна: по ней понимаем, нужно ли перерисовывать. */
+  let lastWindowSignature = "";
+
   /** Окно выбранного здания: крупно по центру, с исследованиями внутри ратуши. */
   const drawBuildingWindow = () => {
     const host = document.getElementById("bldHost");
@@ -1006,11 +1011,22 @@ function showIsland(islandId: string): void {
     if (!view) {
       host.classList.remove("is-open");
       host.innerHTML = "";
+      lastWindowSignature = "";
       return;
     }
+    // Перерисовываем только при смене содержимого: иначе анимация входа
+    // запускалась каждый раз и окно мигало.
+    const signature = [view.id, view.kind, view.level, view.status, view.finishesAt, panel.research ? "r" : "-", panel.dubloons].join("|");
+    if (signature === lastWindowSignature) {
+      updateBuildingProgress();
+      return;
+    }
+    lastWindowSignature = signature;
+
     host.innerHTML = buildingWindowHtml(view, panel.resources, panel.research, {
       gold: panel.gold,
       townhallLevel: panel.townhallLevel,
+      dubloons: panel.dubloons,
     });
     host.classList.add("is-open");
     bindBuildingWindow();
@@ -1067,6 +1083,8 @@ function showIsland(islandId: string): void {
         void upgradeSelected();
       } else if (act === "remove-building") {
         void removeSelected();
+      } else if (act === "speedup") {
+        void speedupSelected();
       } else if (act === "research") {
         void openResearch();
       } else if (act === "research-close") {
@@ -1075,6 +1093,27 @@ function showIsland(islandId: string): void {
       }
     });
   };;;
+
+  /** Досрочно закончить стройку выбранного здания за дублоны. */
+  const speedupSelected = async () => {
+    const id = panel.selected;
+    if (!id) return;
+    try {
+      const res = await authed<{ building: BuildingDto; paid: number }>("POST", `/me/buildings/${id}/speedup`);
+      const i = serverBuildings.findIndex((b) => b.id === res.building.id);
+      if (i >= 0) serverBuildings[i] = res.building;
+      scene.setBuildingState(id, false);
+      scene.removeBuildLabel?.(id);
+      setError("");
+      // Перерисовываем принудительно: здание стало готовым.
+      lastWindowSignature = "";
+      drawPanel();
+    } catch (err) {
+      setError(errorText(err));
+    }
+    await reloadPlayer();
+    await reloadBuildings();
+  };
 
   /** Убрать выбранный декор с острова в панель. */
   const removeSelected = async () => {
@@ -1107,12 +1146,22 @@ function showIsland(islandId: string): void {
     let current: string | null = null;
 
     const show = (btn: HTMLElement) => {
-      const kind = btn.dataset.tip as BuildingKind | undefined;
-      if (!kind) return;
-      const item = panel.items.find((i) => i.kind === kind);
-      if (!item || current === kind) return;
-      current = kind;
-      tip.innerHTML = tooltipHtml(item, panel);
+      const raw = btn.dataset.tip;
+      if (!raw) return;
+      // Декор в магазине приходит как "decor:decor_palm": у него своя подсказка.
+      if (raw.startsWith("decor:")) {
+        const dk = raw.slice(6);
+        const d = panel.decor.find((x) => x.kind === dk);
+        if (!d || current === raw) return;
+        current = raw;
+        tip.innerHTML = decorTooltipHtml(d, panel.gold);
+      } else {
+        const kind = raw as BuildingKind;
+        const item = panel.items.find((i) => i.kind === kind);
+        if (!item || current === kind) return;
+        current = kind;
+        tip.innerHTML = tooltipHtml(item, panel);
+      }
       tip.classList.add("is-on");
       // Ставим над карточкой, не выпуская за края панели.
       // Ставим над карточкой; если сверху не влезает — под ней.
@@ -1190,18 +1239,22 @@ function showIsland(islandId: string): void {
       };
     });
 
+    // Покупка декора: сначала подтверждение — цена списывается сразу и навсегда.
     panelEl.querySelectorAll<HTMLButtonElement>("[data-buy]").forEach((btn) => {
-      btn.onclick = async () => {
+      btn.onclick = () => {
         const kind = btn.dataset.buy!;
-        btn.disabled = true;
-        try {
-          await authed("POST", "/me/shop/decor", { kind, count: 1 });
-          await reloadPlayer();
-          drawPanel();
-        } catch (err) {
-          setError(errorText(err));
-          drawPanel();
-        }
+        const item = panel.decor.find((d) => d.kind === kind);
+        if (!item) return;
+        askConfirm({
+          title: `Купить «${DECOR_LABEL[kind] ?? item.name}»?`,
+          text: `Спишется ${item.price} золота. Декор появится в панели, его можно будет поставить.`,
+          ok: "Купить",
+          onOk: async () => {
+            await authed("POST", "/me/shop/decor", { kind, count: 1 });
+            await reloadPlayer();
+            drawPanel();
+          },
+        });
       };
     });
 
@@ -1596,6 +1649,16 @@ function showIsland(islandId: string): void {
 
   // Выбор готового здания вне режима строительства — панель здания в подвале.
   scene.onBuildingPick = (id) => {
+    // Декору окно с уровнем и характеристиками не нужно: у него есть только
+    // «убрать в панель». Для него показываем компактную плашку у курсора.
+    const kind = id ? scene.kindOf(id) : null;
+    if (id && kind && isDecor(kind)) {
+      panel.selected = null;
+      showDecorBadge(id, kind);
+      drawPanel();
+      return;
+    }
+    clearDecorBadge();
     panel.selected = id;
     // Панель здания живёт в подвале раскрытой панели: выбор здания раскрывает её.
     // Свернуть обратно может только стрелка.
@@ -1603,10 +1666,67 @@ function showIsland(islandId: string): void {
     drawPanel();
   };
 
+  /** Короткое подтверждение по центру: покупка, уборка и прочее необратимое. */
+  const askConfirm = (opts: { title: string; text: string; ok: string; onOk: () => Promise<void> }) => {
+    document.querySelector(".confirm")?.remove();
+    const el = document.createElement("div");
+    el.className = "confirm";
+    el.innerHTML = `<div class="confirm__box" role="dialog" aria-modal="true">
+      <h4 class="confirm__title">${esc(opts.title)}</h4>
+      <p class="confirm__text">${esc(opts.text)}</p>
+      <div class="confirm__actions">
+        <button type="button" class="confirm__cancel">Отмена</button>
+        <button type="button" class="confirm__ok">${esc(opts.ok)}</button>
+      </div>
+    </div>`;
+    document.getElementById("ui")?.appendChild(el);
+    const close = () => el.remove();
+    el.querySelector(".confirm__cancel")!.addEventListener("click", close);
+    el.addEventListener("click", (e) => {
+      if (e.target === el) close();
+    });
+    el.querySelector(".confirm__ok")!.addEventListener("click", async () => {
+      close();
+      try {
+        await opts.onOk();
+      } catch (err) {
+        setError(errorText(err));
+      }
+    });
+  };
+
+  /** Плашка у декора: название и кнопка «убрать в панель». */
+  let decorBadge: HTMLDivElement | null = null;
+  const showDecorBadge = (id: string, kind: BuildingKind) => {
+    clearDecorBadge();
+    const el = document.createElement("div");
+    el.className = "decor-badge";
+    el.innerHTML = `<span>${esc(BUILDING_DEFS[kind]?.name ?? kind)}</span>
+      <button type="button" class="decor-badge__btn">Убрать в панель</button>`;
+    el.querySelector("button")!.onclick = () => {
+      void (async () => {
+        try {
+          await authed("DELETE", `/me/buildings/${id}`);
+          scene.removeBuilding(id);
+          clearDecorBadge();
+        } catch (err) {
+          setError(errorText(err));
+        }
+        await reloadBuildings();
+        await reloadPlayer();
+      })();
+    };
+    document.getElementById("ui")?.appendChild(el);
+    decorBadge = el;
+  };
+  const clearDecorBadge = () => {
+    decorBadge?.remove();
+    decorBadge = null;
+  };
+
   // Декор, которого тянем над панелью: подсвечиваем панель, что здание уйдёт на хранение.
   document.querySelector<HTMLButtonElement>(".build-exit")?.addEventListener("click", () => exitBuildMode());
 
-  document.querySelector<HTMLButtonElement>(".build-exit")?.addEventListener("click", () => exitBuildMode());
 
   scene.onPanelHover = (over) => {
     panelEl.classList.toggle("is-drop-target", over);

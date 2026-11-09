@@ -2354,7 +2354,8 @@ input[type="text"]:focus {
    перебивает и окно накрывает весь экран. */
 #ui > .bld-host {
   position: fixed;
-  inset: 0;
+  /* Низ оставляем панели: иначе окно перекрывает вкладки и глотает клики. */
+  inset: 0 0 186px 0;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -2374,7 +2375,7 @@ input[type="text"]:focus {
 .bld {
   pointer-events: auto;
   width: min(560px, calc(100vw - 40px));
-  max-height: min(78vh, 720px);
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   color: #dcecf4;
@@ -2854,8 +2855,8 @@ input[type="text"]:focus {
   display: flex;
   align-items: center;
   align-self: center;
-  /* Компенсируем паддинг вкладок: иначе категории ниже. */
-  margin-top: -9px;
+  /* У контейнера вкладок есть нижняя граница: ровняем по ней. */
+  margin-top: 3px;
   gap: 6px;
   flex: 0 1 auto;
   padding: 0;
@@ -3089,4 +3090,260 @@ input[type="text"]:focus {
 
 .debug__grant button {
   flex: 0 0 auto;
+}
+
+/* --- тултип: новая структура, замок только в плашке причины --- */
+
+.tip {
+  border-radius: 16px;
+}
+
+.tip__head {
+  align-items: center;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tip__cat {
+  padding: 2px 8px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: #9fd0e2;
+  background: rgba(147, 230, 244, 0.12);
+  border-radius: 999px;
+}
+
+.tip__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.tip__why {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: rgba(240, 192, 122, 0.12);
+  border: 1px solid rgba(240, 192, 122, 0.25);
+  border-radius: 10px;
+  border-top: none;
+}
+
+.tip__lock-inline {
+  position: static;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+/* ============================================================
+   Правки по замечаниям: кнопки в одну линию, иконки одного
+   размера, кнопка ускорения, подтверждение, плашка декора.
+   ============================================================ */
+
+/* Вкладки и категории — на одной геометрической оси, без подгонки отступами. */
+.panel__tab,
+.panel__cat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 14px;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.panel__head {
+  align-items: center;
+}
+
+.panel__head .panel__cats {
+  /* Ровняем по нижней границе контейнера вкладок. */
+  margin-top: 3px;
+}
+
+/* Иконки: один бокс на всех, силуэт внутри. */
+.card__icon .ico {
+  width: 30px;
+  height: 21px;
+  overflow: visible;
+}
+
+.card--shop {
+  cursor: pointer;
+}
+
+.card__badge {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  color: #04202b;
+  background: #93e6f4;
+  border-radius: 999px;
+}
+
+/* Кнопка «Ускорить» в окне здания. */
+.bld__speedup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #04202b;
+  background: linear-gradient(180deg, #bfe9ff, #7cc9e8);
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.bld__speedup:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(124, 201, 232, 0.35);
+}
+
+.bld__speedup-icon {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.bld__speedup.is-lack {
+  color: #f0c07a;
+  background: rgba(240, 192, 122, 0.12);
+  border: 1px solid rgba(240, 192, 122, 0.3);
+  cursor: not-allowed;
+}
+
+.bld__speedup-have {
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+/* Запертая кнопка исследований. */
+.bld__tab--locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #8fa5b2;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.14);
+  cursor: not-allowed;
+}
+
+.bld__lock {
+  width: 13px;
+  height: 13px;
+  opacity: 0.8;
+}
+
+/* Подтверждение по центру. */
+.confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 10, 18, 0.55);
+  backdrop-filter: blur(3px);
+  animation: confirm-in 140ms ease;
+}
+
+@keyframes confirm-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.confirm__box {
+  width: min(380px, calc(100vw - 40px));
+  padding: 20px;
+  color: #dcecf4;
+  background: linear-gradient(180deg, rgba(12, 30, 46, 0.99), rgba(8, 20, 33, 0.995));
+  border: 1px solid rgba(147, 230, 244, 0.22);
+  border-radius: 18px;
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.7);
+}
+
+.confirm__title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.confirm__text {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #b7d2df;
+}
+
+.confirm__actions {
+  display: flex;
+  gap: 9px;
+  justify-content: flex-end;
+}
+
+.confirm__cancel,
+.confirm__ok {
+  padding: 9px 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.confirm__cancel {
+  color: #cfd7dd;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.confirm__ok {
+  color: #04202b;
+  background: linear-gradient(180deg, #93e6f4, #4fc3da);
+  border: none;
+}
+
+/* Плашка декора вместо полного окна. */
+.decor-badge {
+  position: fixed;
+  left: 50%;
+  bottom: 220px;
+  transform: translateX(-50%);
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 16px;
+  font-size: 13px;
+  color: #dcecf4;
+  background: rgba(9, 24, 38, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+.decor-badge__btn {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #04202b;
+  background: linear-gradient(180deg, #93e6f4, #4fc3da);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
 }

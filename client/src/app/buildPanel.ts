@@ -118,7 +118,7 @@ const TAB_NAMES: Record<PanelTab, string> = {
 
 /** Названия декора для магазина: вид → подпись. */
 
-const DECOR_LABEL: Record<string, string> = {
+export const DECOR_LABEL: Record<string, string> = {
   decor_palm: "Пальма",
   decor_statue: "Статуя",
   decor_fountain: "Фонтан",
@@ -182,41 +182,155 @@ function decorCardsHtml(state: PanelState): string {
   if (state.decor.length === 0) {
     return `<p class="panel__empty">Декор пока не завезли</p>`;
   }
-
-  const shopCard = (d: PanelState["decor"][number]) => {
-    const canBuy = state.gold >= d.price;
-    const about = BUILDING_ABOUT[d.kind] ?? "";
-    return `<article class="shop__card${canBuy ? "" : " is-poor"}">
-      <span class="shop__icon">${kindIcon(d.kind as BuildingKind)}</span>
-      <div class="shop__text">
-        <h4 class="shop__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</h4>
-        ${about ? `<p class="shop__about">${esc(about)}</p>` : ""}
-        <p class="shop__own">куплено ${d.purchased} · в панели ${d.inPanel}</p>
-      </div>
-      <div class="shop__buy">
-        <span class="shop__price"><i>◈</i> ${d.price}</span>
-        <button type="button" class="shop__button" data-buy="${d.kind}" ${canBuy ? "" : "disabled"}>
-          ${canBuy ? "Купить" : `не хватает ${d.price - state.gold}`}
-        </button>
-      </div>
-    </article>`;
-  };
-
-  return `<div class="shop">
-    <div class="shop__list">${state.decor.map(shopCard).join("")}</div>
-  </div>`;
+  // Как в строительстве: один ряд компактных карточек, подробности — в подсказке.
+  return state.decor
+    .map((d) => {
+      const canBuy = state.gold >= d.price;
+      return `<button type="button"
+          class="card card--shop${canBuy ? "" : " card--limit"}"
+          data-buy="${d.kind}"
+          data-tip="decor:${d.kind}"
+          aria-label="${esc(DECOR_LABEL[d.kind] ?? d.name)}">
+        <span class="card__icon">${kindIcon(d.kind as BuildingKind)}</span>
+        <span class="card__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
+        <span class="card__meta">◈ ${d.price}</span>
+        ${d.inPanel > 0 ? `<span class="card__badge">×${d.inPanel}</span>` : ""}
+      </button>`;
+    })
+    .join("");
 }
 
 /** Крупный значок вида: силуэт по форме здания. */
+/**
+ * Значок вида здания: одинаковый бокс 34×24, разные силуэты.
+ * Домик с пропорциями формы не работал: все иконки выглядели одинаково,
+ * а двух- и трёхклеточные были заметно крупнее остальных.
+ */
 function kindIcon(kind: BuildingKind): string {
-  const shape = BUILDING_DEFS[kind].shape;
-  // Рисуем домик: ширина пропорциональна форме, высота — тоже.
-  const w = 10 + shape.along * 5;
-  const h = 6 + shape.across * 4;
-  return `<svg viewBox="0 0 34 24" aria-hidden="true">
-    <path d="M${17 - w / 2} ${22 - h}h${w}v${h}h-${w}z" fill="currentColor" opacity="0.85"/>
-    <path d="M${17 - w / 2 - 2} ${22 - h}L17 ${22 - h - 7}l${w / 2 + 2} 7z" fill="currentColor"/>
-  </svg>`;
+  const svg = (body: string) =>
+    `<svg viewBox="0 0 34 24" aria-hidden="true" class="ico">${body}</svg>`;
+  const dot = (cx: number, cy: number, r = 1.1) =>
+    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor" opacity="0.55"/>`;
+
+  switch (kind) {
+    // Ратуша: дом с флагом.
+    case "townhall":
+      return svg(`
+        <path d="M8 21V11h18v10z" fill="currentColor" opacity="0.85"/>
+        <path d="M6 11l11-7 11 7z" fill="currentColor"/>
+        <path d="M17 4V1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M17.6 1.6h5l-1.6 1.7 1.6 1.7h-5z" fill="currentColor"/>
+        <path d="M15 21v-5h4v5z" fill="#0b1c2b" opacity="0.55"/>`);
+
+    // Склад: ящик с крышкой.
+    case "warehouse":
+      return svg(`
+        <path d="M5 9h24v12H5z" fill="currentColor" opacity="0.85"/>
+        <path d="M3 6h28v4H3z" fill="currentColor"/>
+        <path d="M15 12h4v9h-4z" fill="#0b1c2b" opacity="0.5"/>
+        <path d="M9 12h4M21 12h4" stroke="#0b1c2b" stroke-width="1.2" opacity="0.45"/>`);
+
+    // Маяк: сужающаяся башня с лучом.
+    case "lighthouse":
+      return svg(`
+        <path d="M13 21l2-12h4l2 12z" fill="currentColor" opacity="0.85"/>
+        <path d="M12.5 9h9v-2.5h-9z" fill="currentColor"/>
+        <path d="M14.5 6.5V4h5v2.5z" fill="currentColor"/>
+        <path d="M26 5l6-2v4z" fill="currentColor" opacity="0.5"/>
+        <path d="M11.5 21h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M16 13h2v2h-2z" fill="#0b1c2b" opacity="0.5"/>`);
+
+    // Верфь: корпус корабля на стапеле.
+    case "shipyard":
+      return svg(`
+        <path d="M6 13h22l-4 6H10z" fill="currentColor" opacity="0.85"/>
+        <path d="M16.5 13V4h1.8v9z" fill="currentColor"/>
+        <path d="M18.6 4.5l6 3.2-6 3.2z" fill="currentColor" opacity="0.75"/>
+        <path d="M4 21h26" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.6"/>`);
+
+    // Таверна: кружка с ручкой.
+    case "tavern":
+      return svg(`
+        <path d="M9 7h13v13H9z" fill="currentColor" opacity="0.85"/>
+        <path d="M22 10h4a3 3 0 0 1 0 6h-4z" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M9 7h13v3H9z" fill="currentColor"/>
+        <path d="M12 12h7M12 15h7" stroke="#0b1c2b" stroke-width="1.2" opacity="0.5"/>
+        <path d="M11 4.5c0-1 1.4-1 1.4-2M15 4.5c0-1 1.4-1 1.4-2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.7"/>`);
+
+    // Порт: причал с тумбой.
+    case "port":
+      return svg(`
+        <path d="M4 14h26v3H4z" fill="currentColor"/>
+        <path d="M7 17v4M12 17v4M22 17v4M27 17v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+        <path d="M15 6h4v8h-4z" fill="currentColor" opacity="0.85"/>
+        <path d="M13 6h8v2h-8z" fill="currentColor"/>
+        <path d="M24 8c2 1 3 3 3 5" stroke="currentColor" stroke-width="1.4" fill="none" opacity="0.6"/>`);
+
+    // Башня: узкая высокая с зубцом.
+    case "tower":
+      return svg(`
+        <path d="M14 21V8h6v13z" fill="currentColor" opacity="0.85"/>
+        <path d="M12 8V4h3v2h4V4h3v4z" fill="currentColor"/>
+        <path d="M16 12h2v3h-2z" fill="#0b1c2b" opacity="0.55"/>
+        <path d="M12 21h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>`);
+
+    // Батарея: пушка на лафете.
+    case "battery":
+      return svg(`
+        <path d="M10 12h14l3 3v3H8v-3z" fill="currentColor" opacity="0.85"/>
+        <path d="M7 9h13v4H7z" fill="currentColor"/>
+        <path d="M20 10l6-2v3l-6 2z" fill="currentColor"/>
+        <circle cx="13" cy="20" r="2.4" fill="currentColor"/>
+        <circle cx="22" cy="20" r="2.4" fill="currentColor"/>`);
+
+    // Мортира: короткий ствол вверх под углом.
+    case "mortar":
+      return svg(`
+        <path d="M8 15h18l-2 5H10z" fill="currentColor" opacity="0.85"/>
+        <path d="M12 15l7-9 3 2-7 9z" fill="currentColor"/>
+        <circle cx="12" cy="20.5" r="2.2" fill="currentColor"/>
+        <circle cx="23" cy="20.5" r="2.2" fill="currentColor"/>
+        <path d="M26 4l3 1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.6"/>`);
+
+    // Форт: стена с зубцами.
+    case "fort":
+      return svg(`
+        <path d="M5 11h24v10H5z" fill="currentColor" opacity="0.85"/>
+        <path d="M5 7h4v4H5zM15 7h4v4h-4zM25 7h4v4h-4z" fill="currentColor"/>
+        <path d="M15 15h4v6h-4z" fill="#0b1c2b" opacity="0.55"/>
+        <path d="M3 21h28" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>`);
+
+    // Адмиралтейство: якорь.
+    case "admiralty":
+      return svg(`
+        <path d="M16 5v13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="16" cy="5" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M11 10h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M8 15c0 4 3.6 6 8 6s8-2 8-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`);
+
+    // Декор: пальма.
+    case "decor_palm":
+      return svg(`
+        <path d="M15.5 21c0-5 0-8 1-11" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+        <path d="M16 10c-3-2-6-1.5-8 .5M16 10c3-2 6-1.5 8 .5M16 10c-1-3 .5-5 2.5-6M16 10c-2.5-2.5-2-5-.5-6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+        <path d="M11 21h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>`);
+
+    // Декор: статуя.
+    case "decor_statue":
+      return svg(`
+        <path d="M11 21h12v2H11z" fill="currentColor" opacity="0.7"/>
+        <path d="M14 18h6v3h-6z" fill="currentColor" opacity="0.85"/>
+        <circle cx="17" cy="7" r="2.6" fill="currentColor"/>
+        <path d="M13.5 17c0-4 1.5-7 3.5-7s3.5 3 3.5 7z" fill="currentColor"/>`);
+
+    // Декор: фонтан.
+    case "decor_fountain":
+      return svg(`
+        <path d="M8 16h18l-2 5H10z" fill="currentColor" opacity="0.85"/>
+        <path d="M16.5 4v9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M16.5 5c-3 1-4 3-4 5M16.5 5c3 1 4 3 4 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.75"/>
+        ${dot(16.5, 3, 1.4)}`);
+  }
 }
 
 /** Купленный декор в строительстве: количество у игрока и сколько лежит в панели. */
@@ -379,6 +493,20 @@ export function whyLocked(item: PanelItem, state: PanelState): string {
   return "";
 }
 
+/** Подсказка для декора в магазине: что это, сколько стоит, сколько уже есть. */
+export function decorTooltipHtml(d: PanelState["decor"][number], gold: number): string {
+  const about = BUILDING_ABOUT[d.kind] ?? "";
+  const canBuy = gold >= d.price;
+  return `<div class="tip">
+    <div class="tip__head"><span class="tip__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
+      <span class="tip__cat">Декор</span></div>
+    ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
+    <p class="tip__facts"><b>1</b> клетка · куплено <b>${d.purchased}</b> · в панели <b>${d.inPanel}</b></p>
+    <p class="tip__cost"><b>◈ ${d.price}</b> золота ${canBuy ? "" : `<span>· не хватает ${d.price - gold}</span>`}</p>
+    ${canBuy ? "" : `<p class="tip__why">${LOCK_ICON}<span>Не хватает золота</span></p>`}
+  </div>`;
+}
+
 /**
  * Подсказка при наведении: что за здание, что делает, чего стоит и почему нельзя.
  * Считается на клиенте из тех же данных, что и проверка перед постройкой.
@@ -399,13 +527,13 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
     .filter(([k, need]) => (have[k] ?? 0) < (need ?? 0))
     .map(([k, need]) => `${RES_LABEL[k] ?? k}: нужно ${need ?? 0}, есть ${have[k] ?? 0}`);
 
+  // Факты — чипами: замок в строку не подмешиваем, он живёт в плашке причины.
   const facts = [
-    `<b>${cells}</b> ${cells === 1 ? "клетка" : cells < 5 ? "клетки" : "клеток"}`,
-    item.needsWater ? "<b>у воды</b>" : "",
-    // Ноль осмысленного не несёт (здание ещё закрыто) — не показываем.
-    item.limit !== null && item.limit > 0 ? `лимит <b>${item.built}/${item.limit}</b>` : "",
-    `открывается с ратуши <b>${item.unlockAt}</b>`,
-  ].filter(Boolean).join(" · ");
+    `<span class="tip__chip">${cells} ${cells === 1 ? "клетка" : cells < 5 ? "клетки" : "клеток"}</span>`,
+    item.needsWater ? `<span class="tip__chip">у воды</span>` : "",
+    item.limit !== null && item.limit > 0 ? `<span class="tip__chip">${item.built}/${item.limit}</span>` : "",
+    `<span class="tip__chip">с ратуши ${item.unlockAt}</span>`,
+  ].filter(Boolean).join("");
 
   return `<div class="tip" role="tooltip">
     <div class="tip__head"><span class="tip__name">${esc(item.name)}</span>
@@ -413,7 +541,7 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
     ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
     <p class="tip__facts">${facts}</p>
     ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${minutes} мин</span></p>` : ""}
-    ${why ? `<p class="tip__why">${LOCK_ICON}<span>${esc(why)}</span></p>` : ""}
+    ${why ? `<p class="tip__why">${LOCK_ICON.replace('class="card__lock"', 'class="card__lock tip__lock-inline"')}<span>${esc(why)}</span></p>` : ""}
     ${missing.length ? `<p class="tip__miss">Не хватает: ${esc(missing.join(", "))}</p>` : ""}
   </div>`;
 }

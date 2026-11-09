@@ -9,6 +9,8 @@
 import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { BUILDING_DEFS, buildSeconds, costFor, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { statsOf, type BuildingStat } from "@buhta/shared/buildingStats";
+import { dubloonsText, speedupPrice } from "@buhta/shared/speedup";
+import { RESEARCH_UNLOCK_TOWNHALL } from "@buhta/shared/research";
 import type { ResearchView } from "./buildPanel";
 import { researchHtml } from "./buildPanel";
 
@@ -58,6 +60,21 @@ function untilText(iso: string): string {
   const s = total % 60;
   if (h > 0) return `${h} ч ${String(m).padStart(2, "0")}`;
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/** Кнопка «ускорить за дублоны»: показывает цену и чего не хватает. */
+function speedupButton(finishesAt: string | null, dubloons: number): string {
+  if (!finishesAt) return "";
+  const msLeft = new Date(finishesAt).getTime() - Date.now();
+  const price = speedupPrice(msLeft);
+  if (price <= 0) return "";
+  const can = dubloons >= price;
+  return `<button type="button" class="bld__speedup${can ? "" : " is-lack"}" data-act="speedup" ${can ? "" : "disabled"}
+      title="Закончить стройку сейчас за ${dubloonsText(price)}. У вас ${dubloons}.">
+      <span class="bld__speedup-icon">◆</span>
+      <span>Ускорить · ${dubloonsText(price)}</span>
+      ${can ? "" : `<span class="bld__speedup-have">у вас ${dubloons}</span>`}
+    </button>`;
 }
 
 /** Длительность в человеческом виде: «1 мин 20 с». */
@@ -111,7 +128,7 @@ export function buildingWindowHtml(
   view: BuildingView,
   resources: Record<string, number>,
   research: ResearchView | null,
-  options: { gold: number; townhallLevel: number },
+  options: { gold: number; townhallLevel: number; dubloons: number },
 ): string {
   const def = BUILDING_DEFS[view.kind];
   const about = BUILDING_ABOUT[view.kind] ?? "";
@@ -143,6 +160,7 @@ export function buildingWindowHtml(
           data-duration="${view.duration}"
           style="width:${progress.toFixed(1)}%"></div></div>
         <div class="bld__progress-note">Всего ${durationText(view.duration)}</div>
+        ${speedupButton(view.finishesAt, options.dubloons)}
       </section>`
     : "";
 
@@ -160,8 +178,16 @@ export function buildingWindowHtml(
         ? `<section class="bld__section"><p class="bld__done">Максимальный уровень</p></section>`
         : "";
 
+  // Исследования открываются с 5 уровня ратуши: до этого кнопка видна, но заперта.
+  const researchOpen = view.level >= RESEARCH_UNLOCK_TOWNHALL;
   const researchTab = view.isTownhall
-    ? `<button type="button" class="bld__tab${research ? " is-on" : ""}" data-act="${research ? "research-close" : "research"}">Исследования</button>`
+    ? researchOpen
+      ? `<button type="button" class="bld__tab${research ? " is-on" : ""}" data-act="${research ? "research-close" : "research"}">Исследования</button>`
+      : `<button type="button" class="bld__tab bld__tab--locked" disabled
+           title="Откроются на ${RESEARCH_UNLOCK_TOWNHALL} уровне ратуши">
+           <svg class="bld__lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3" fill="currentColor"/><path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+           Исследования · с ${RESEARCH_UNLOCK_TOWNHALL} ур.
+         </button>`
     : "";
 
   const removeBtn = view.removable
