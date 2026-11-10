@@ -11,6 +11,8 @@ import { BUILDING_DEFS, buildSeconds, costFor, type BuildingKind } from "@buhta/
 import { statsOf, type BuildingStat } from "@buhta/shared/buildingStats";
 import { dubloonsText, speedupPrice } from "@buhta/shared/speedup";
 import { RESEARCH_UNLOCK_TOWNHALL, storageBonusPercent, nextStorageStep } from "@buhta/shared/research";
+import { getIsland } from "@buhta/shared/island";
+import { START_ISLAND_INFO, islandFacts } from "./startIslands";
 import type { ResearchView } from "./buildPanel";
 import { researchHtml } from "./buildPanel";
 import { formatCountdown, formatDuration } from "@buhta/shared/duration";
@@ -90,6 +92,33 @@ function storageBlockHtml(view: BuildingView): string {
   </section>`;
 }
 
+/**
+ * Ратуша: свой остров — что он даёт и чем мешает.
+ * Текст бонуса и минуса хранится рядом с островом; у островов без описания
+ * честно говорим, что эффекты ещё не подключены.
+ */
+function islandBlockHtml(islandId: string): string {
+  let spec;
+  try {
+    spec = getIsland(islandId);
+  } catch {
+    return "";
+  }
+  const info = START_ISLAND_INFO[islandId];
+  const facts = islandFacts(spec)
+    .map(([k, v]) => `<div class="isl__fact"><span>${esc(k)}</span><b>${esc(v)}</b></div>`)
+    .join("");
+  const bonus = info?.bonus ?? "Особых бонусов нет: остров ещё не описан.";
+  const minus = info?.minus ?? "Особых минусов нет.";
+  return `<section class="isl">
+    <header class="isl__head"><span class="isl__title">Ваш остров</span>
+      <span class="isl__name">${esc(spec.name)}</span></header>
+    <div class="isl__facts">${facts}</div>
+    <div class="isl__row isl__row--good"><i>▲</i><span>${esc(bonus)}</span></div>
+    <div class="isl__row isl__row--bad"><i>▼</i><span>${esc(minus)}</span></div>
+  </section>`;
+}
+
 /** Число купленных ступеней по множителю лимита (1 → 0, 1.1 → 1, 1.3 → 4). */
 function boughtFromBonus(bonus: number): number {
   if (bonus >= 1.29) return 4;
@@ -139,7 +168,7 @@ export function buildingWindowHtml(
   view: BuildingView,
   resources: Record<string, number>,
   research: ResearchView | null,
-  options: { gold: number; townhallLevel: number; dubloons: number },
+  options: { gold: number; townhallLevel: number; dubloons: number; islandId?: string | null },
 ): string {
   const def = BUILDING_DEFS[view.kind];
   const about = BUILDING_ABOUT[view.kind] ?? "";
@@ -218,6 +247,7 @@ export function buildingWindowHtml(
       ${about ? `<p class="bld__about">${esc(about)}</p>` : ""}
       ${progressBlock}
       ${view.kind === "warehouse" ? storageBlockHtml(view) : ""}
+      ${view.kind === "townhall" && options.islandId ? islandBlockHtml(options.islandId) : ""}
       ${statsHtml(statsOf(view.kind, view.level, view.storageBonus))}
       ${upgradeBlock}
       ${def.needsWater ? `<p class="bld__hint">Можно ставить только у воды</p>` : ""}

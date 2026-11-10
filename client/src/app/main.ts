@@ -841,7 +841,10 @@ interface BuildersDto {
   nextFreeAt: string | null;
 }
 
+let currentIslandId: string | null = null;
+
 function showIsland(islandId: string): void {
+  currentIslandId = islandId;
   const island = getIsland(islandId);
   const scene = getIslandScene();
   (window as unknown as { __scene: PreviewScene }).__scene = scene;
@@ -1005,6 +1008,8 @@ function showIsland(islandId: string): void {
 
   /** Подпись последней отрисовки окна: по ней понимаем, нужно ли перерисовывать. */
   let lastWindowSignature = "";
+  /** Какому зданию принадлежит открытая сейчас панель исследований. */
+  let lastViewId: string | null = null;
 
   /** Закрыть окно здания: выбор снимаем, хост очищаем. */
   const closeBuildingWindow = () => {
@@ -1029,6 +1034,13 @@ function showIsland(islandId: string): void {
     if (!host) return;
     const view = selectedView;
 
+    // Панель исследований принадлежит одному зданию: сменился выбор — она закрыта.
+    if (view && lastViewId !== null && lastViewId !== view.id) {
+      panel.research = null;
+      lastResearchSig = "";
+    }
+    lastViewId = view ? view.id : null;
+
     if (!view) {
       host.classList.remove("is-open", "is-research");
       host.innerHTML = "";
@@ -1047,6 +1059,7 @@ function showIsland(islandId: string): void {
       gold: panel.gold,
       townhallLevel: panel.townhallLevel,
       dubloons: panel.dubloons,
+      islandId: currentIslandId,
     });
 
     if (mainSig !== lastWindowSignature || !host.querySelector(":scope > .bld:not(.bld--research)")) {
@@ -1753,6 +1766,8 @@ function showIsland(islandId: string): void {
       return;
     }
     clearDecorBadge();
+    // Исследования относятся к конкретному зданию: при смене здания закрываем их.
+    if (panel.selected !== id) panel.research = null;
     panel.selected = id;
     // Панель здания живёт в подвале раскрытой панели: выбор здания раскрывает её.
     // Свернуть обратно может только стрелка.

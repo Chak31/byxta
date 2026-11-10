@@ -4036,3 +4036,164 @@ input[type="text"]:focus {
     transition: none;
   }
 }
+
+
+/* ============================================================
+   Окно здания и исследования — одна пара, стоящая по центру.
+   Окно здания сдвигается влево на половину ширины панели исследований
+   плюс зазор, панель выезжает справа из-под окна. Позиции задаёт класс
+   is-research на хосте, сама панель всегда в DOM, поэтому не телепортируется.
+   ============================================================ */
+:root {
+  --rs-panel-w: min(520px, calc(100vw - 80px));
+  --rs-gap: 18px;
+}
+
+#ui > .bld-host {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: 0;
+  height: 0;
+  display: block;
+  pointer-events: none;
+}
+
+#ui > .bld-host > .bld {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  margin: 0;
+  pointer-events: auto;
+  transition: translate 620ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+#ui > .bld-host > .bld--research {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--rs-panel-w);
+  max-height: min(78vh, 720px);
+  translate: calc(-50% + 30px) -50%;
+  scale: 0.97;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    translate 620ms cubic-bezier(0.2, 0.9, 0.2, 1),
+    scale 620ms cubic-bezier(0.2, 0.9, 0.2, 1),
+    opacity 340ms ease;
+}
+
+#ui > .bld-host.is-research > .bld:not(.bld--research) {
+  translate: calc(-50% - (var(--rs-panel-w) / 2) - var(--rs-gap)) -50%;
+}
+
+#ui > .bld-host.is-research > .bld--research {
+  translate: calc(-50% + (var(--rs-panel-w) / 2) + var(--rs-gap)) -50%;
+  scale: 1;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --rs-panel-w: min(440px, calc(100vw - 60px));
+    --rs-gap: 12px;
+  }
+}
+
+
+/* ============================================================
+   Ратуша: блок «Ваш остров» — факты, бонус и минус.
+   ============================================================ */
+.isl {
+  margin: 0 0 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(147, 230, 244, 0.16);
+}
+
+.isl__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.isl__title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8fb6c6;
+}
+
+.isl__name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #eaf8fd;
+}
+
+.isl__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.isl__fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 11px;
+  color: #8fa7b3;
+}
+
+.isl__fact b {
+  font-size: 15px;
+  color: #f2fbff;
+  font-variant-numeric: tabular-nums;
+}
+
+.isl__row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  margin-top: 6px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.isl__row i {
+  font-style: normal;
+  font-weight: 800;
+  flex: 0 0 auto;
+}
+
+.isl__row--good {
+  color: #d6f4e4;
+  background: rgba(159, 232, 192, 0.08);
+  border: 1px solid rgba(159, 232, 192, 0.25);
+}
+
+.isl__row--good i {
+  color: #9fe8c0;
+}
+
+.isl__row--bad {
+  color: #f6d9cf;
+  background: rgba(242, 162, 138, 0.08);
+  border: 1px solid rgba(242, 162, 138, 0.25);
+}
+
+.isl__row--bad i {
+  color: #f2a28a;
+}
