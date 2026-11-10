@@ -162,15 +162,22 @@ export class PreviewScene {
     for (const [key, d] of this.battleDiscs) {
       if (key.startsWith("marker_")) continue;
       const id = key;
-      // Переносимое здание: круг следует за призраком, а не за пустой клеткой.
-      let center: { x: number; z: number } | null = null;
-      if (this.session?.id === id && this.session.anchor) {
-        center = this.centerOf(this.session.anchor, this.session.rot, this.buildingKinds.get(id) ?? "townhall");
-      } else {
+      const kind = this.buildingKinds.get(id) ?? "townhall";
+      // Переносимое здание: круг идёт за призраком (якорь сессии), пока курсор над островом.
+      // Если курсора нет над островом — круг остаётся на последней позиции, а не исчезает.
+      const held = this.session?.id === id;
+      if (held && this.session?.anchor) {
+        const c = this.centerOf(this.session.anchor, this.session.rot, kind);
+        d.position.set(c.x, this.plateau + 0.06, c.z);
+      } else if (!held) {
         const pl = this.layout.get(id);
-        if (pl) center = this.centerOf(pl.anchor, pl.rot, this.buildingKinds.get(id) ?? "townhall");
+        if (pl) {
+          const c = this.centerOf(pl.anchor, pl.rot, kind);
+          d.position.set(c.x, this.plateau + 0.06, c.z);
+        }
       }
-      if (center) d.position.set(center.x, this.plateau + 0.06, center.z);
+      d.setEnabled(true);
+      d.isVisible = true;
       (d.material as StandardMaterial).alpha = 0.16 + 0.1 * k;
     }
     for (const [key, d] of this.battleDiscs) {

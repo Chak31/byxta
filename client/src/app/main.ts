@@ -1487,6 +1487,9 @@ function showIsland(islandId: string): void {
     document.getElementById("battleInfo")?.remove();
   }
 
+  /** Группы, которые игрок свернул в списке стреляющих. */
+  const collapsedBattleGroups = new Set<string>();
+
   function drawBattleList(): void {
     const el = battleListEl();
     el.hidden = !battleOn;
@@ -1497,7 +1500,6 @@ function showIsland(islandId: string): void {
     const shooters = serverBuildings.filter(
       (b) => b.status === "ready" && SHOOTER_LABEL[b.kind] !== undefined,
     );
-    // Группы по типу. Внутри группы — сильнее сверху.
     const groups = Object.keys(SHOOTER_LABEL)
       .map((kind) => ({
         kind,
@@ -1507,41 +1509,55 @@ function showIsland(islandId: string): void {
     const rowHtml = (b: BuildingDto) => {
       const on = battleFocus === b.id ? " is-on" : "";
       return `<button type="button" class="battle-list__row${on}" data-battle="${b.id}">
-        <span class="battle-list__name">${esc(SHOOTER_LABEL[b.kind]!)} <em>${b.anchorI}·${b.anchorJ}</em></span>
+        <span class="battle-list__name">${b.anchorI}·${b.anchorJ}</span>
         <span class="battle-list__lvl">ур. ${b.level}</span>
       </button>`;
     };
-    const groupsHtml = groups
-      .map(
-        (g) => `<section class="battle-list__group">
-          <header class="battle-list__grouphead"><span>${esc(SHOOTER_LABEL[g.kind]!)}</span><b>${g.items.length}</b></header>
-          ${g.items.map(rowHtml).join("")}
-        </section>`,
-      )
-      .join("");
+    const groupHtml = (g: { kind: string; items: BuildingDto[] }) => {
+      const folded = collapsedBattleGroups.has(g.kind);
+      return `<section class="battle-list__group${folded ? " is-folded" : ""}">
+        <header class="battle-list__grouphead" data-group="${g.kind}">
+          <span>${esc(SHOOTER_LABEL[g.kind]!)}</span><b>${g.items.length}</b><i aria-hidden="true">${folded ? "+" : "−"}</i>
+        </header>
+        <div class="battle-list__rows">${g.items.map(rowHtml).join("")}</div>
+      </section>`;
+    };
+    // Две колонки: башни и батареи слева, мортиры и форты справа.
+    const left = groups.filter((g) => g.kind === "tower" || g.kind === "battery");
+    const right = groups.filter((g) => g.kind !== "tower" && g.kind !== "battery");
     el.innerHTML = `
-      <header class="battle-list__head">
-        <span>Стреляющие</span>
-        <button type="button" class="battle-list__all${battleFocus === null ? " is-on" : ""}" data-battle="">Все</button>
-      </header>
-      ${groupsHtml || `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`}`;
+      <header class="battle-list__head"><span>Стреляющие</span></header>
+      ${
+        groups.length
+          ? `<div class="battle-list__cols">
+              <div class="battle-list__col">${left.map(groupHtml).join("")}</div>
+              <div class="battle-list__col">${right.map(groupHtml).join("")}</div>
+            </div>`
+          : `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`
+      }`;
     el.querySelectorAll<HTMLButtonElement>("[data-battle]").forEach((btn) => {
       btn.onclick = () => {
-        const id = btn.dataset.battle || null;
-        if (id === null) {
+        const id = btn.dataset.battle!;
+        // Повторный клик по выбранному — снимаем выбор.
+        if (battleFocus === id) {
           battleFocus = null;
           closeBattleInfo();
-        } else {
-          // Строка выбирает здание: круг и маркер, плюс окно с краткой информацией.
-          battleFocus = id;
           applyBattleView();
-          showBattleInfo(id);
           return;
         }
+        battleFocus = id;
         applyBattleView();
+        showBattleInfo(id);
       };
     });
-    // Окно с открытым зданием обновляем вместе со списком (уровень мог измениться).
+    el.querySelectorAll<HTMLElement>("[data-group]").forEach((head) => {
+      head.onclick = () => {
+        const kind = head.dataset.group!;
+        if (collapsedBattleGroups.has(kind)) collapsedBattleGroups.delete(kind);
+        else collapsedBattleGroups.add(kind);
+        drawBattleList();
+      };
+    });
     if (battleInfoId) {
       if (serverBuildings.some((x) => x.id === battleInfoId)) showBattleInfo(battleInfoId);
       else closeBattleInfo();

@@ -4761,3 +4761,110 @@ input[type="text"]:focus {
   background: rgba(255, 255, 255, 0.06);
   cursor: default;
 }
+
+
+/* ============================================================
+   Список «Стреляющие»: без «Все», две колонки, без прокрутки.
+   ============================================================ */
+.battle-list {
+  width: 340px;
+  top: 96px;
+  max-height: none;
+  overflow: visible;
+}
+
+.battle-list__cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: start;
+}
+
+.battle-list__col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.battle-list__grouphead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8fb6c6;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 8px;
+}
+
+.battle-list__grouphead:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.battle-list__grouphead b {
+  color: #bfeef7;
+  font-variant-numeric: tabular-nums;
+}
+
+.battle-list__grouphead i {
+  font-style: normal;
+  font-size: 13px;
+  width: 14px;
+  text-align: center;
+  color: #bfeef7;
+}
+
+.battle-list__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.battle-list__group.is-folded .battle-list__rows {
+  display: none;
+}
+
+.battle-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: #eaf8fd;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.battle-list__row:hover {
+  background: rgba(224, 96, 79, 0.12);
+  border-color: rgba(224, 96, 79, 0.4);
+}
+
+.battle-list__row.is-on {
+  background: rgba(224, 96, 79, 0.22);
+  border-color: rgba(240, 138, 122, 0.8);
+}
+
+.battle-list__name {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.battle-list__lvl {
+  font-size: 11px;
+  font-weight: 800;
+  color: #bfeef7;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
