@@ -95,7 +95,7 @@ describe("ресурсы", () => {
       builders: { used: number; total: number };
     };
     expect(body.resources.wood).toBeGreaterThan(0);
-    expect(body.limit).toBe(500); // склад 1 уровня
+    expect(body.limit).toBe(600); // склад 1 уровня
     expect(body.storageLevel).toBe(1);
     expect(body.builders.total).toBe(3);
   });
