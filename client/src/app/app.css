@@ -4685,3 +4685,79 @@ input[type="text"]:focus {
     --rs-gap: 2px;
   }
 }
+
+
+/* ============================================================
+   Компактный список стреляющих и окно выбранного здания.
+   Список не заходит под нижнюю панель (она ~232px снизу).
+   ============================================================ */
+.battle-list {
+  width: 224px;
+  top: 96px;
+  max-height: calc(100vh - 96px - 250px);
+  overflow-y: auto;
+  padding: 10px;
+  scrollbar-width: thin;
+}
+
+.battle-list__head {
+  padding: 0 2px 8px;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+}
+
+.battle-list__group {
+  margin-bottom: 6px;
+}
+
+.battle-list__grouphead {
+  padding: 2px 2px 4px;
+  font-size: 10px;
+}
+
+.battle-list__row {
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+.battle-list__name em {
+  font-size: 10px;
+}
+
+.battle-list__lvl {
+  font-size: 11px;
+}
+
+.battle-list__range,
+.battle-list__info {
+  display: none;
+}
+
+.battle-info {
+  left: 248px;
+  top: 96px;
+  width: 232px;
+  padding: 10px 12px;
+}
+
+.battle-info__up {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #04202b;
+  background: linear-gradient(180deg, #b6f2fb, #5cc9dd);
+  border: none;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.battle-info__up:disabled {
+  color: #6f8c99;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: default;
+}

@@ -127,7 +127,9 @@ export class PreviewScene {
       if (this.battleFocus !== null && this.battleFocus !== id) continue;
       // Круг — отдельный меш в мировых координатах (не дочерний), поэтому не
       // обрезается плато при углах камеры и едет в обновлении кадра.
-      const disc = MeshBuilder.CreateGround(`range_${id}`, { width: range * 2, height: range * 2, subdivisions: 1 }, this.scene);
+      // Круг, а не квадрат: диск в горизонтальной плоскости.
+      const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
+      disc.rotation.x = Math.PI / 2;
       disc.isPickable = false;
       const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
       mat.diffuseColor = Color3.FromHexString("#E0604F");

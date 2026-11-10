@@ -1479,14 +1479,25 @@ function showIsland(islandId: string): void {
     return el;
   };
 
+  /** Окно краткой информации и улучшения выбранного здания, рядом со списком. */
+  let battleInfoId: string | null = null;
+
+  function closeBattleInfo(): void {
+    battleInfoId = null;
+    document.getElementById("battleInfo")?.remove();
+  }
+
   function drawBattleList(): void {
     const el = battleListEl();
     el.hidden = !battleOn;
-    if (!battleOn) return;
+    if (!battleOn) {
+      closeBattleInfo();
+      return;
+    }
     const shooters = serverBuildings.filter(
       (b) => b.status === "ready" && SHOOTER_LABEL[b.kind] !== undefined,
     );
-    // Группы по типу: башни, батареи, мортиры, форты. Внутри — по уровню, сильнее вверх.
+    // Группы по типу. Внутри группы — сильнее сверху.
     const groups = Object.keys(SHOOTER_LABEL)
       .map((kind) => ({
         kind,
@@ -1496,51 +1507,52 @@ function showIsland(islandId: string): void {
     const rowHtml = (b: BuildingDto) => {
       const on = battleFocus === b.id ? " is-on" : "";
       return `<button type="button" class="battle-list__row${on}" data-battle="${b.id}">
-        <span class="battle-list__name">${esc(SHOOTER_LABEL[b.kind]!)} <em>#${b.anchorI}·${b.anchorJ}</em></span>
+        <span class="battle-list__name">${esc(SHOOTER_LABEL[b.kind]!)} <em>${b.anchorI}·${b.anchorJ}</em></span>
         <span class="battle-list__lvl">ур. ${b.level}</span>
-        <span class="battle-list__range">${DEFENSE_RANGE[b.kind as BuildingKind] ?? 0} кл.</span>
       </button>`;
     };
     const groupsHtml = groups
       .map(
         (g) => `<section class="battle-list__group">
-          <header class="battle-list__grouphead">
-            <span>${esc(SHOOTER_LABEL[g.kind]!)}</span>
-            <b>${g.items.length}</b>
-          </header>
+          <header class="battle-list__grouphead"><span>${esc(SHOOTER_LABEL[g.kind]!)}</span><b>${g.items.length}</b></header>
           ${g.items.map(rowHtml).join("")}
         </section>`,
       )
       .join("");
-    const selected = battleFocus ? serverBuildings.find((b) => b.id === battleFocus) : null;
-    const info = selected
-      ? `<button type="button" class="battle-list__info" data-battle-info="${selected.id}">Информация о здании</button>`
-      : "";
     el.innerHTML = `
       <header class="battle-list__head">
-        <span>Стреляющие здания</span>
+        <span>Стреляющие</span>
         <button type="button" class="battle-list__all${battleFocus === null ? " is-on" : ""}" data-battle="">Все</button>
       </header>
-      ${groupsHtml || `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`}
-      ${info}`;
+      ${groupsHtml || `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`}`;
     el.querySelectorAll<HTMLButtonElement>("[data-battle]").forEach((btn) => {
       btn.onclick = () => {
         const id = btn.dataset.battle || null;
-        battleFocus = id !== null && battleFocus === id ? null : id;
+        if (id === null) {
+          battleFocus = null;
+          closeBattleInfo();
+        } else {
+          // Строка выбирает здание: круг и маркер, плюс окно с краткой информацией.
+          battleFocus = id;
+          applyBattleView();
+          showBattleInfo(id);
+          return;
+        }
         applyBattleView();
       };
     });
-    el.querySelector<HTMLButtonElement>("[data-battle-info]")?.addEventListener("click", () => {
-      // Окно информации открывается поверх, режим строительства и просмотр боя не закрываются.
-      const id = selected?.id;
-      if (id) showBattleInfo(id);
-    });
+    // Окно с открытым зданием обновляем вместе со списком (уровень мог измениться).
+    if (battleInfoId) {
+      if (serverBuildings.some((x) => x.id === battleInfoId)) showBattleInfo(battleInfoId);
+      else closeBattleInfo();
+    }
   }
 
-  /** Окно информации о стреляющем здании. Не закрывает режим строительства и просмотр боя. */
+  /** Окно выбранного здания: уровень, дальность, кнопка улучшения. Не закрывает режимы. */
   function showBattleInfo(id: string): void {
     const b = serverBuildings.find((x) => x.id === id);
     if (!b) return;
+    battleInfoId = id;
     const name = SHOOTER_LABEL[b.kind] ?? b.kind;
     const range = DEFENSE_RANGE[b.kind as BuildingKind] ?? 0;
     let box = document.getElementById("battleInfo");
@@ -1550,16 +1562,27 @@ function showIsland(islandId: string): void {
       box.className = "battle-info";
       document.getElementById("ui")?.appendChild(box);
     }
+    const busy = b.status !== "ready";
     box.innerHTML = `
       <header class="battle-info__head"><span>${esc(name)}</span>
         <button type="button" class="battle-info__close" aria-label="Закрыть">×</button></header>
       <div class="battle-info__rows">
         <div><span>Уровень</span><b>${b.level}</b></div>
         <div><span>Дальность</span><b>${range} кл.</b></div>
-        <div><span>Позиция</span><b>${b.anchorI}·${b.anchorJ}</b></div>
-        <div><span>Поворот</span><b>${b.rot * 90}°</b></div>
-      </div>`;
-    box.querySelector<HTMLButtonElement>(".battle-info__close")?.addEventListener("click", () => box?.remove());
+        <div><span>Клетка</span><b>${b.anchorI}·${b.anchorJ}</b></div>
+      </div>
+      <button type="button" class="battle-info__up" data-up="${b.id}" ${busy ? "disabled" : ""}>
+        ${busy ? "Идёт стройка" : `Улучшить до ур. ${b.level + 1}`}
+      </button>`;
+    box.querySelector<HTMLButtonElement>(".battle-info__close")?.addEventListener("click", () => {
+      battleFocus = null;
+      closeBattleInfo();
+      applyBattleView();
+    });
+    box.querySelector<HTMLButtonElement>("[data-up]")?.addEventListener("click", () => {
+      panel.selected = id;
+      void upgradeSelected();
+    });
   }
 
   function applyBattleView(): void {
@@ -1574,6 +1597,7 @@ function showIsland(islandId: string): void {
 
   /** Выключить просмотр боя целиком: круги, маркер и список. */
   function stopBattleView(): void {
+    closeBattleInfo();
     battleOn = false;
     battleFocus = null;
     applyBattleView();
