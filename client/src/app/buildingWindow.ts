@@ -13,6 +13,7 @@ import { dubloonsText, speedupPrice } from "@buhta/shared/speedup";
 import { RESEARCH_UNLOCK_TOWNHALL } from "@buhta/shared/research";
 import type { ResearchView } from "./buildPanel";
 import { researchHtml } from "./buildPanel";
+import { formatCountdown, formatDuration } from "@buhta/shared/duration";
 
 /** Данные выбранного здания для окна. */
 export interface BuildingView {
@@ -50,18 +51,6 @@ function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** Осталось до конца стройки: «4:12», «1 ч 03». */
-function untilText(iso: string): string {
-  const ms = new Date(iso).getTime() - Date.now();
-  if (ms <= 0) return "готово";
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h} ч ${String(m).padStart(2, "0")}`;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
 /** Кнопка «ускорить за дублоны»: показывает цену и чего не хватает. */
 function speedupButton(finishesAt: string | null, dubloons: number): string {
   if (!finishesAt) return "";
@@ -75,15 +64,6 @@ function speedupButton(finishesAt: string | null, dubloons: number): string {
       <span>Ускорить · ${dubloonsText(price)}</span>
       ${can ? "" : `<span class="bld__speedup-have">у вас ${dubloons}</span>`}
     </button>`;
-}
-
-/** Длительность в человеческом виде: «1 мин 20 с». */
-function durationText(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  if (m === 0) return `${s} с`;
-  if (s === 0) return `${m} мин`;
-  return `${m} мин ${s} с`;
 }
 
 /** Блок характеристик: «сейчас → станет». */
@@ -142,7 +122,7 @@ export function buildingWindowHtml(
     const end = new Date(view.finishesAt).getTime();
     const ms = Math.max(0, end - Date.now());
     progress = view.duration > 0 ? Math.min(100, Math.max(0, 100 - (ms / 1000 / view.duration) * 100)) : 0;
-    left = untilText(view.finishesAt);
+    left = formatCountdown(Math.max(0, (new Date(view.finishesAt).getTime() - Date.now()) / 1000));
   }
 
   const statusBadge = building
@@ -159,7 +139,7 @@ export function buildingWindowHtml(
           data-start="${view.finishesAt ? new Date(view.finishesAt).getTime() - view.duration * 1000 : 0}"
           data-duration="${view.duration}"
           style="width:${progress.toFixed(1)}%"></div></div>
-        <div class="bld__progress-note">Всего ${durationText(view.duration)}</div>
+        <div class="bld__progress-note">Всего ${formatDuration(view.duration)}</div>
         ${speedupButton(view.finishesAt, options.dubloons)}
       </section>`
     : "";
@@ -169,7 +149,7 @@ export function buildingWindowHtml(
       ? `<section class="bld__section">
           <div class="bld__upgrade-head">
             <span>Улучшить до ${view.level + 1}</span>
-            <span class="bld__upgrade-time">${durationText(view.nextSeconds)}</span>
+            <span class="bld__upgrade-time">${formatDuration(view.nextSeconds)}</span>
           </div>
           ${costHtml(view.nextCost, resources)}
           <button type="button" class="bld__action bld__action--primary" data-act="upgrade">Улучшить до ${view.level + 1}</button>

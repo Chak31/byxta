@@ -2395,11 +2395,11 @@ input[type="text"]:focus {
 @keyframes bld-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    translate: 0 10px;
   }
   to {
     opacity: 1;
-    transform: none;
+    translate: 0 0;
   }
 }
 
@@ -3348,67 +3348,76 @@ input[type="text"]:focus {
   cursor: pointer;
 }
 
+
+
 /* ============================================================
-   Окно здания + панель исследований рядом.
-   Панель разворачивается из нулевой ширины: окно уезжает влево
-   само, потому что группа центрируется flex-ом. translate не
-   используем — его перебивала анимация входа окна.
+   Окно здания + панель исследований (слой поверх основных стилей).
+   Окно здания остаётся на месте до нажатия «Исследования», потом
+   плавно уезжает влево; панель исследований выкатывается справа
+   из-под него. Оба движения — transform/opacity, чтобы не дёргать
+   раскладку. Панель всегда в DOM, её состояние меняет только класс.
    ============================================================ */
 
 #ui > .bld-host {
+  --rs-dur: 620ms;
+  --rs-ease: cubic-bezier(0.2, 0.9, 0.2, 1);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0;
 }
 
-/* Окно сдвигается плавно вместе с соседом: приращение ширины панели. */
 #ui > .bld-host > .bld {
-  flex: 0 0 auto;
-  transition: border-radius 200ms ease;
+  transition:
+    translate var(--rs-dur) var(--rs-ease),
+    opacity 320ms ease;
+  will-change: translate;
 }
 
-/* Панель исследований: сначала нулевая ширина, содержимое обрезано. */
-.bld--research {
-  flex: 0 0 auto;
-  width: 0;
-  padding: 0;
-  max-height: 100%;
-  overflow: hidden;
+/* Панель исследований: стоит внутри flex-строки, но сдвинута под окно
+   и скрыта. translate переводит её на место, когда класс включён. */
+#ui > .bld-host > .bld--research {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(560px, calc(100vw - 80px));
+  max-height: min(78vh, 720px);
+  margin: 0;
+  translate: calc(-50% - 40px) -50%;
+  scale: 0.97;
   opacity: 0;
   pointer-events: none;
-  border-width: 0;
-  box-shadow: none;
   transition:
-    width 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 200ms ease;
+    translate var(--rs-dur) var(--rs-ease),
+    scale var(--rs-dur) var(--rs-ease),
+    opacity 340ms ease;
+  z-index: 1;
+}
+
+#ui > .bld-host.is-research > .bld:not(.bld--research) {
+  translate: -290px 0;
 }
 
 #ui > .bld-host.is-research > .bld--research {
-  width: min(520px, calc(100vw - 620px));
-  padding: 18px 20px 20px;
+  translate: calc(50% + 290px) -50%;
+  scale: 1;
   opacity: 1;
   pointer-events: auto;
-  border-width: 1px;
-  box-shadow: 26px 40px 90px rgba(0, 0, 0, 0.7);
 }
 
-/* Содержимое держит свою ширину: иначе при нулевой ширине панели оно сжималось. */
-.bld--research .research {
-  width: min(478px, calc(100vw - 662px));
-}
-
-/* Стык двух панелей: шва не видно, угол один общий. */
-#ui > .bld-host.is-research > .bld:not(.bld--research) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  border-right-color: rgba(147, 230, 244, 0.06);
-}
-
-#ui > .bld-host.is-research > .bld--research {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+/* Исследования — вторая карточка, без своей рамки в стиле «обычного окна». */
+.bld--research {
+  overflow: hidden;
+  border-radius: 22px;
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(120, 220, 255, 0.18), transparent 60%),
+    radial-gradient(90% 80% at 0% 100%, rgba(60, 140, 200, 0.14), transparent 65%),
+    linear-gradient(180deg, rgba(12, 32, 50, 0.96), rgba(6, 18, 30, 0.985));
+  border: 1px solid rgba(147, 230, 244, 0.35);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.4),
+    0 30px 80px rgba(0, 0, 0, 0.65),
+    0 0 60px rgba(120, 220, 255, 0.12);
 }
 
 .bld--research .research {
@@ -3419,21 +3428,332 @@ input[type="text"]:focus {
   box-shadow: none;
   border-radius: 0;
   padding: 0;
+  display: block;
 }
 
 .bld--research .research__head {
-  position: static;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0 12px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 17px;
-  font-weight: 700;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid rgba(147, 230, 244, 0.14);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #eaf8fd;
+}
+
+.bld--research .research__head::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #8fe3f1;
+  box-shadow: 0 0 12px #8fe3f1;
+}
+
+.bld--research .research__head > span {
+  flex: 1 1 auto;
 }
 
 .bld--research .research__body {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+  padding: 16px 18px 18px;
+  overflow-y: auto;
+  max-height: calc(min(78vh, 720px) - 70px);
+}
+
+/* Ветка — карточка с «узлами» вместо списка. */
+.bld--research .research__branch {
+  position: relative;
+  padding: 14px 14px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(147, 230, 244, 0.12);
+}
+
+.bld--research .research__branch::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(143, 227, 241, 0.7), transparent);
+}
+
+.bld--research .research__branch h4 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f2fbff;
+}
+
+.bld--research .research__branch h4 span {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(143, 227, 241, 0.14);
+  color: #bfeef7;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bld--research .research__branch ul {
+  position: relative;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding-left: 16px;
+  border-left: 1px dashed rgba(143, 227, 241, 0.22);
+}
+
+.bld--research .research__step {
+  position: relative;
+  padding: 2px 0 2px 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #7f97a4;
+}
+
+.bld--research .research__step::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2a4150;
+  box-shadow: 0 0 0 3px rgba(42, 65, 80, 0.4);
+}
+
+.bld--research .research__step--bought {
+  color: #d6f4e4;
+}
+
+.bld--research .research__step--bought::before {
+  background: #9fe8c0;
+  box-shadow: 0 0 10px rgba(159, 232, 192, 0.7);
+}
+
+.bld--research .research__step--next {
+  color: #eafcff;
+  font-weight: 600;
+}
+
+.bld--research .research__step--next::before {
+  background: #8fe3f1;
+  box-shadow: 0 0 12px rgba(143, 227, 241, 0.9);
+  animation: rs-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes rs-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.35); }
+}
+
+.bld--research .research__wait {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: #f0c07a;
+  font-style: normal;
+}
+
+.bld--research .research__buy {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #04202b;
+  background: linear-gradient(180deg, #b6f2fb, #5cc9dd);
+  box-shadow: 0 6px 18px rgba(92, 201, 221, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+}
+
+.bld--research .research__buy:not(:disabled):hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 10px 24px rgba(92, 201, 221, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.bld--research .research__buy:not(:disabled):active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.bld--research .research__buy:disabled {
+  background: rgba(255, 255, 255, 0.06);
+  color: #6c8593;
+  box-shadow: none;
+  opacity: 1;
+}
+
+.bld--research .research__done {
+  display: block;
+  padding: 8px 0;
+  text-align: center;
+  color: #9fe8c0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bld--research .research__lock {
+  padding: 18px 8px;
+  text-align: center;
+  line-height: 1.5;
+  color: #8fa7b3;
+}
+
+/* Кнопка «Исследования» в основном окне — светится, когда панель открыта. */
+.bld .bld__tab.is-on {
+  background: linear-gradient(180deg, rgba(143, 227, 241, 0.32), rgba(143, 227, 241, 0.12));
+  box-shadow: 0 0 0 1px rgba(143, 227, 241, 0.6), 0 0 18px rgba(143, 227, 241, 0.35);
+  color: #f2fdff;
+}
+
+@media (max-width: 1100px) {
+  #ui > .bld-host.is-research > .bld:not(.bld--research) {
+    translate: -200px 0;
+  }
+  #ui > .bld-host.is-research > .bld--research {
+    translate: calc(50% + 200px) -50%;
+    scale: 1;
+    width: min(440px, calc(100vw - 60px));
+  }
+  .bld--research .research__body {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ui > .bld-host > .bld,
+  #ui > .bld-host > .bld--research,
+  .bld--research .research__step--next::before {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* ============================================================
+   Подсказка здания при наведении (панель строительства).
+   Стекло, акцентная полоса сверху, аккуратные чипы характеристик.
+   ============================================================ */
+
+.tip-host .tip {
+  min-width: 260px;
+  max-width: 320px;
+  padding: 14px 16px 14px;
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(120, 220, 255, 0.16), transparent 60%),
+    linear-gradient(180deg, rgba(14, 36, 56, 0.97), rgba(7, 20, 33, 0.985));
+  border: 1px solid rgba(147, 230, 244, 0.32);
+  box-shadow:
+    0 22px 50px rgba(0, 0, 0, 0.6),
+    0 0 36px rgba(120, 220, 255, 0.14);
+  backdrop-filter: blur(6px);
+}
+
+.tip-host .tip::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #8fe3f1, transparent);
+}
+
+.tip .tip__head {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+
+.tip .tip__name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f2fbff;
+}
+
+.tip .tip__cat {
+  padding: 3px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #bfeef7;
+  background: rgba(143, 227, 241, 0.14);
+  border: 1px solid rgba(143, 227, 241, 0.22);
+}
+
+.tip .tip__about {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9bb6c4;
+  margin: 0 0 10px;
+}
+
+.tip .tip__facts {
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tip .tip__chip {
+  padding: 4px 9px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #d8f3fb;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tip .tip__cost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin: 0 0 6px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 12px;
+  color: #dcecf4;
+}
+
+.tip .tip__cost > span {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #04202b;
+  background: linear-gradient(180deg, #b6f2fb, #5cc9dd);
+}
+
+.tip .tip__why,
+.tip .tip__miss {
+  font-size: 12px;
+}
+
+.tip .tip__miss {
+  margin: 8px 0 0;
+  color: #f2a28a;
+}
+
+/* Прогресс стройки: единая полоса с временем справа. */
+.bld__progress-left,
+.panel__building,
+.panel__warn {
+  font-variant-numeric: tabular-nums;
 }

@@ -41,6 +41,7 @@ import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
 
+import { formatCountdown } from "@buhta/shared/duration";
 const BUILDING_PREFIX = "building_";
 /**
  * Размеры меша по виду постройки: длина и ширина в клетках, высота в тех же
@@ -932,7 +933,7 @@ export class PreviewScene {
     const label = this.buildLabels.get(id);
     if (!label) return;
     const left = Math.max(0, Math.ceil((label.finishesAt - Date.now()) / 1000));
-    const text = left === 0 ? "готово" : left >= 3600 ? `${Math.floor(left / 3600)} ч ${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    const text = left === 0 ? "готово" : formatCountdown(left);
     const total = Math.max(1, label.duration);
     const pct = Math.min(1, Math.max(0, 1 - left / total));
     if (text === label.text && Math.abs(pct - label.lastPct) < 0.004) return;

@@ -65,6 +65,7 @@ import { debugPanelWanted, mountDebugPanel, type DebugPanel } from "./debugPanel
 import { LOGIN_LOOK, applyLook } from "./sceneDefaults";
 import "./app.css";
 
+import { formatCountdown } from "@buhta/shared/duration";
 const SIZE = 40;
 const PLATEAU = 0.5;
 const SEGMENTS = 1080;
@@ -1077,29 +1078,36 @@ function showIsland(islandId: string): void {
       tab.classList.toggle("is-on", open);
     }
 
-    if (panel.research) {
-      const tpl = document.createElement("template");
-      tpl.innerHTML = html;
-      const panelEl2 = tpl.content.querySelector(".bld--research");
-      if (!panelEl2) return;
-      const old = host.querySelector(".bld--research");
-      if (old) old.replaceWith(panelEl2);
-      else host.appendChild(panelEl2);
+    // Панель исследований: создаём один раз и переключаем классом, так её
+    // переход из-под окна не сбрасывается. Содержимое обновляем на месте.
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    const fresh = tpl.content.querySelector<HTMLElement>(".bld--research");
+    let rp = host.querySelector<HTMLElement>(".bld--research");
+
+    if (panel.research && fresh) {
       if (researchTimer) {
         window.clearTimeout(researchTimer);
         researchTimer = 0;
       }
-      // Принудительный пересчёт стиля: без него панель стартует сразу с полной
-      // шириной и переход не запускается.
-      void host.offsetWidth;
-      host.classList.add("is-research");
+      if (!rp) {
+        host.appendChild(fresh);
+        rp = fresh;
+        // Первый кадр: элемент должен появиться в закрытом состоянии, иначе переход не запустится.
+        void rp.offsetWidth;
+      } else {
+        rp.replaceWith(fresh);
+        rp = fresh;
+      }
+      requestAnimationFrame(() => host.classList.add("is-research"));
     } else {
       host.classList.remove("is-research");
       if (researchTimer) window.clearTimeout(researchTimer);
+      // Снимаем панель только после окончания анимации выезда.
       researchTimer = window.setTimeout(() => {
         researchTimer = 0;
         if (!panel.research) host.querySelector(".bld--research")?.remove();
-      }, 340);
+      }, 640);
     }
     bindBuildingWindow();
     updateBuildingProgress();
@@ -1118,9 +1126,7 @@ function showIsland(islandId: string): void {
     const leftEl = document.querySelector<HTMLElement>(".bld__progress-left");
     if (leftEl) {
       const rest = Math.max(0, duration - passed);
-      const m = Math.floor(rest / 60);
-      const sec = Math.floor(rest % 60);
-      leftEl.textContent = rest <= 0 ? "готово" : `${m}:${String(sec).padStart(2, "0")}`;
+      leftEl.textContent = rest <= 0 ? "готово" : formatCountdown(rest);
     }
   };
   window.setInterval(updateBuildingProgress, 250);

@@ -1,4 +1,5 @@
 import { SITING_TEXT } from "@buhta/shared/siting";
+import { formatCountdown, formatDuration } from "@buhta/shared/duration";
 import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { costFor, buildSeconds } from "@buhta/shared/buildingKinds";
 import {
@@ -517,7 +518,7 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
   const why = whyLocked(item, state);
   const cells = shapeCells(def.shape);
   const cost = costFor(item.kind, 1);
-  const minutes = Math.max(1, Math.round(buildSeconds(item.kind, 1) / 60));
+  const buildTime = formatDuration(buildSeconds(item.kind, 1));
   const have = state.resources as unknown as Record<string, number>;
 
   const costText = Object.entries(cost)
@@ -540,22 +541,17 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
       <span class="tip__cat">${esc(CATEGORY_NAMES[def.category])}</span></div>
     ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
     <p class="tip__facts">${facts}</p>
-    ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${minutes} мин</span></p>` : ""}
+    ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${buildTime}</span></p>` : ""}
     ${why ? `<p class="tip__why">${LOCK_ICON.replace('class="card__lock"', 'class="card__lock tip__lock-inline"')}<span>${esc(why)}</span></p>` : ""}
     ${missing.length ? `<p class="tip__miss">Не хватает: ${esc(missing.join(", "))}</p>` : ""}
   </div>`;
 }
 
-/** Сколько осталось до момента, коротко: «4:12» или «2 ч 05». */
+/** Сколько осталось до момента: «4:12», «2:15:09», «3д 04:12:09». Для панели строительства. */
 export function untilText(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now();
   if (ms <= 0) return "освободился";
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h} ч ${String(m).padStart(2, "0")}`;
-  return `${m}:${String(s).padStart(2, "0")}`;
+  return formatCountdown(ms / 1000);
 }
 
 /**
