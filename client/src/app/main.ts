@@ -66,6 +66,7 @@ import { LOGIN_LOOK, applyLook } from "./sceneDefaults";
 import "./app.css";
 
 import { formatCountdown } from "@buhta/shared/duration";
+import { DEFENSE_RANGE } from "@buhta/shared/research";
 const SIZE = 40;
 const PLATEAU = 0.5;
 const SEGMENTS = 1080;
@@ -1008,7 +1009,7 @@ function showIsland(islandId: string): void {
     const battleNow = document.querySelector<HTMLButtonElement>(".battle-toggle");
     const buildOn = buildWanted && panel.open && panel.tab === "build" && panel.buildMode;
     if (battleNow) battleNow.hidden = !buildOn;
-    if (!buildOn) setBattleView(false);
+    if (!buildOn) stopBattleView();
     rebuildItems();
     selectedView = selectedInfo();
     renderPanel(panelEl, panel);
@@ -1326,6 +1327,7 @@ function showIsland(islandId: string): void {
     panelEl.querySelectorAll<HTMLButtonElement>("[data-decor]").forEach((btn) => {
       btn.onclick = () => {
         const kind = btn.dataset.decor as BuildingKind;
+        stopBattleView();
         const d = panel.decor.find((x) => x.kind === kind);
         if (!d || d.inPanel <= 0) return;
         if (!buildWanted) enterBuildMode();
@@ -1358,6 +1360,7 @@ function showIsland(islandId: string): void {
     panelEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
       btn.onclick = () => {
         const tab = btn.dataset.tab as PanelTab;
+        stopBattleView();
         if (tab === "build") {
           // Любое действие с панелью закрывает окно здания: оно перекрывало её.
           panel.selected = null;
@@ -1393,6 +1396,7 @@ function showIsland(islandId: string): void {
     panelEl.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
       btn.onclick = () => {
         const kind = btn.dataset.card as BuildingKind;
+        stopBattleView();
         const item = panel.items.find((i) => i.kind === kind);
         if (!item) return;
         const cs = cardStateOf(item, panel);
@@ -1449,21 +1453,88 @@ function showIsland(islandId: string): void {
     if (!on) {
       buildWanted = false;
       panel.held = null;
-      setBattleView(false);
+      stopBattleView();
     }
   };
-  /** Просмотр боя: круги дальности и подсветка целей. Включается только в режиме строительства. */
-  function setBattleView(on: boolean) {
-    scene.setBattleView(on);
+  /** Список стреляющих зданий слева и просмотр боя. Живёт только в режиме строительства. */
+  let battleOn = false;
+  let battleFocus: string | null = null;
+
+  const SHOOTER_LABEL: Record<string, string> = {
+    tower: "Башня",
+    battery: "Пушечная батарея",
+    mortar: "Мортира",
+    fort: "Форт",
+  };
+
+  const battleListEl = (): HTMLElement => {
+    let el = document.getElementById("battleList");
+    if (!el) {
+      el = document.createElement("aside");
+      el.id = "battleList";
+      el.className = "battle-list";
+      el.hidden = true;
+      document.getElementById("ui")?.appendChild(el);
+    }
+    return el;
+  };
+
+  /** Перерисовать список стреляющих зданий: только построенные, с уровнем. */
+  function drawBattleList(): void {
+    const el = battleListEl();
+    el.hidden = !battleOn;
+    if (!battleOn) return;
+    const shooters = serverBuildings.filter(
+      (b) => b.status === "ready" && SHOOTER_LABEL[b.kind] !== undefined,
+    );
+    const rows = shooters
+      .map((b) => {
+        const on = battleFocus === b.id ? " is-on" : "";
+        return `<button type="button" class="battle-list__row${on}" data-battle="${b.id}">
+          <span class="battle-list__name">${esc(SHOOTER_LABEL[b.kind]!)}</span>
+          <span class="battle-list__lvl">ур. ${b.level}</span>
+          <span class="battle-list__range">${DEFENSE_RANGE[b.kind as BuildingKind] ?? 0} кл.</span>
+        </button>`;
+      })
+      .join("");
+    el.innerHTML = `
+      <header class="battle-list__head">
+        <span>Стреляющие здания</span>
+        <button type="button" class="battle-list__all${battleFocus === null ? " is-on" : ""}" data-battle="">Все</button>
+      </header>
+      ${rows || `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`}`;
+    el.querySelectorAll<HTMLButtonElement>("[data-battle]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.battle || null;
+        // Повторный клик по выбранному — возвращаем общий вид.
+        battleFocus = id !== null && battleFocus === id ? null : id;
+        applyBattleView();
+      };
+    });
+  }
+
+  /** Применить текущий вид: круги и маркер в сцене, плюс список. */
+  function applyBattleView(): void {
+    scene.setBattleView(battleOn, battleFocus);
     const btn = document.querySelector<HTMLButtonElement>(".battle-toggle");
     if (btn) {
-      btn.setAttribute("aria-pressed", String(on));
-      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-pressed", String(battleOn));
+      btn.classList.toggle("is-on", battleOn);
     }
+    drawBattleList();
   }
+
+  /** Выключить просмотр боя целиком: круги, маркер и список. */
+  function stopBattleView(): void {
+    battleOn = false;
+    battleFocus = null;
+    applyBattleView();
+  }
+
   document.querySelector<HTMLButtonElement>(".battle-toggle")?.addEventListener("click", () => {
-    const pressed = document.querySelector(".battle-toggle")?.getAttribute("aria-pressed") === "true";
-    setBattleView(!pressed);
+    battleOn = !battleOn;
+    battleFocus = null;
+    applyBattleView();
   });
 
   const enterBuildMode = () => {
@@ -1481,7 +1552,7 @@ function showIsland(islandId: string): void {
     // Кнопку прячем сразу: раньше она оставалась видимой после выхода.
     const exitBtn = document.querySelector<HTMLButtonElement>(".build-exit");
     if (exitBtn) exitBtn.hidden = true;
-    setBattleView(false);
+    stopBattleView();
     drawPanel();
   };
 
@@ -1600,6 +1671,7 @@ function showIsland(islandId: string): void {
     try {
       const data = await authed<{ buildings: BuildingDto[]; builders: BuildersDto }>("GET", "/me/buildings");
       serverBuildings = data.buildings;
+      drawBattleList();
       townhallLevel = townhallLevelOf(data.buildings);
       panel.townhallLevel = townhallLevel ?? 0;
       scene.loadBuildings(data.buildings);

@@ -1,7 +1,6 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
-import { HighlightLayer } from "@babylonjs/core/Layers/highlightLayer.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
@@ -101,91 +100,80 @@ export class PreviewScene {
   private rangeDisc: Mesh | null = null;
 
   /** Показать круг дальности у здания (или убрать, если id пуст или не оборона). */
+  private battleOn = false;
+  private battleFocus: string | null = null;
   private battleDiscs = new Map<string, Mesh>();
-  private battleShooters: Mesh[] = [];
-  private battleGlow: HighlightLayer | null = null;
-  private battleTick: unknown = null;
+  private battleShooters = new Map<string, Mesh>();
 
   /**
-   * Просмотр боя: круг дальности у каждого стреляющего здания, цели в радиусе
-   * подсвечены, сами стреляющие пульсируют.
+   * Просмотр боя: круг дальности у каждого построенного стреляющего здания.
+   * focusId — показать только одно здание (с маркером под ним).
+   * Круги дочерние к мешу здания, поэтому едут вместе с ним.
    */
-  setBattleView(on: boolean) {
-    this.clearBattleView();
-    if (!on) return;
+  setBattleView(on: boolean, focusId: string | null = null) {
+    this.battleOn = on;
+    this.battleFocus = on ? focusId : null;
+    this.refreshBattle();
+  }
 
-    const placed = this.layout.list();
-    const centers = new Map<string, { x: number; z: number }>();
-    for (const p of placed) {
-      const kind = this.buildingKinds.get(p.id);
-      const pl = this.layout.get(p.id);
-      if (!kind || !pl) continue;
-      centers.set(p.id, this.centerOf(pl.anchor, pl.rot, kind));
-    }
+  private battleTick: unknown = null;
 
-    const targets = new Set<string>();
-    for (const p of placed) {
-      const kind = this.buildingKinds.get(p.id);
+  private refreshBattle() {
+    this.clearBattle();
+    if (!this.battleOn) return;
+    for (const [id, mesh] of this.buildingMeshes) {
+      const kind = this.buildingKinds.get(id);
       const range = kind ? DEFENSE_RANGE[kind] : undefined;
-      const c = centers.get(p.id);
-      if (!range || !c) continue;
-      this.battleDiscs.set(p.id, this.makeRangeDisc(p.id, range, c));
-      for (const q of placed) {
-        if (q.id === p.id) continue;
-        const d = centers.get(q.id);
-        if (d && Math.hypot(d.x - c.x, d.z - c.z) <= range) targets.add(q.id);
+      if (!kind || !range || this.underConstruction.has(id)) continue;
+      if (this.battleFocus !== null && this.battleFocus !== id) continue;
+      const h = meshDims(kind).height;
+      const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
+      disc.rotation.x = Math.PI / 2;
+      disc.parent = mesh;
+      disc.position.set(0, -h / 2 + 0.12, 0);
+      disc.isPickable = false;
+      const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
+      mat.diffuseColor = Color3.FromHexString("#E0604F");
+      mat.emissiveColor = Color3.FromHexString("#E0604F").scale(0.35);
+      mat.alpha = 0.22;
+      mat.specularColor = Color3.Black();
+      mat.backFaceCulling = false;
+      mat.disableDepthWrite = true;
+      disc.material = mat;
+      this.battleDiscs.set(id, disc);
+      this.battleShooters.set(id, mesh);
+      if (this.battleFocus === id) {
+        const size = mesh.getBoundingInfo().boundingBox.extendSize;
+        const ring = MeshBuilder.CreateTorus(`marker_${id}`, { diameter: Math.max(size.x, size.z) * 2 + 0.7, thickness: 0.07, tessellation: 56 }, this.scene);
+        ring.parent = mesh;
+        ring.position.set(0, -h / 2 + 0.14, 0);
+        ring.isPickable = false;
+        const rm = new StandardMaterial(`markerMat_${id}`, this.scene);
+        rm.emissiveColor = Color3.FromHexString("#FFE08A");
+        rm.disableLighting = true;
+        ring.material = rm;
+        this.battleDiscs.set(`marker_${id}`, ring);
       }
     }
-
-    this.battleGlow = new HighlightLayer("battleGlow", this.scene);
-    for (const id of targets) {
-      const mesh = this.buildingMeshes.get(id);
-      if (mesh) this.battleGlow.addMesh(mesh, Color3.FromHexString("#FFB347"));
-    }
-    for (const id of this.battleDiscs.keys()) {
-      const mesh = this.buildingMeshes.get(id);
-      if (!mesh) continue;
-      this.battleShooters.push(mesh);
-      this.battleGlow.addMesh(mesh, Color3.FromHexString("#FF6A55"));
-    }
-
-    const shooters = this.battleShooters;
     this.battleTick = this.scene.onBeforeRenderObservable.add(() => {
       const k = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * 3);
-      for (const d of this.battleDiscs.values()) {
-        d.scaling.set(1 + 0.03 * k, 1 + 0.03 * k, 1);
-        (d.material as StandardMaterial).alpha = 0.1 + 0.08 * k;
+      for (const [key, d] of this.battleDiscs) {
+        if (key.startsWith("marker_")) continue;
+        (d.material as StandardMaterial).alpha = 0.16 + 0.1 * k;
       }
-      for (const m of shooters) m.scaling.set(1 + 0.05 * k, 1 + 0.05 * k, 1 + 0.05 * k);
+      for (const m of this.battleShooters.values()) m.scaling.setAll(1 + 0.03 * k);
     });
   }
 
-  private clearBattleView() {
+  private clearBattle() {
     if (this.battleTick) {
       this.scene.onBeforeRenderObservable.remove(this.battleTick as never);
       this.battleTick = null;
     }
-    for (const d of this.battleDiscs.values()) d.dispose();
+    for (const m of this.battleShooters.values()) if (!m.isDisposed()) m.scaling.setAll(1);
+    this.battleShooters.clear();
+    for (const d of this.battleDiscs.values()) if (!d.isDisposed()) d.dispose();
     this.battleDiscs.clear();
-    for (const m of this.battleShooters) m.scaling.setAll(1);
-    this.battleShooters = [];
-    this.battleGlow?.dispose();
-    this.battleGlow = null;
-  }
-
-  private makeRangeDisc(id: string, range: number, c: { x: number; z: number }): Mesh {
-    const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
-    disc.rotation.x = Math.PI / 2;
-    disc.position.set(c.x, this.plateau + 0.03, c.z);
-    const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
-    mat.diffuseColor = Color3.FromHexString("#E0604F");
-    mat.emissiveColor = Color3.FromHexString("#E0604F").scale(0.25);
-    mat.alpha = 0.12;
-    mat.specularColor = Color3.Black();
-    mat.backFaceCulling = false;
-    disc.material = mat;
-    disc.isPickable = false;
-    return disc;
   }
 
   showRange(id: string | null) {
@@ -733,6 +721,7 @@ export class PreviewScene {
   }
 
   clearBuildings(keepSession = false) {
+    this.loadedSignature = "";
     if (!keepSession) this.cancelSession();
     for (const scaffold of this.scaffolds.values()) scaffold.dispose();
     this.scaffolds.clear();
@@ -787,8 +776,8 @@ export class PreviewScene {
   private cancelSession() {
     const s = this.session;
     if (!s) return;
-    if (s.id !== null) this.buildingMeshes.get(s.id)?.setEnabled(true);
     this.session = null;
+    if (s.id !== null) this.syncBuilding(s.id);
     this.ghost?.setEnabled(false);
   }
 
@@ -968,6 +957,10 @@ export class PreviewScene {
   }
 
   private syncBuilding(id: string) {
+    if (this.session?.id === id) {
+      this.buildingMeshes.get(id)?.setEnabled(false);
+      return;
+    }
     const p = this.layout.get(id);
     if (!p) return;
     const kind = this.buildingKinds.get(id) ?? "townhall";
@@ -1214,6 +1207,8 @@ export class PreviewScene {
   }
 
   /** Грузит сохранённые постройки с сервера и восстанавливает их в сцене. */
+  private loadedSignature = "";
+
   loadBuildings(
     list: Array<{
       id: string;
@@ -1226,6 +1221,14 @@ export class PreviewScene {
       finishesAt?: string | null;
     }>,
   ) {
+    // Если список не менялся, ничего не пересоздаём: иначе каркасы и метки
+    // строек заново создаются каждую секунду и мигают.
+    const signature = JSON.stringify([
+      list.map((b) => [b.id, b.kind, b.anchorI, b.anchorJ, b.rot, b.level ?? 0, b.status ?? "", b.finishesAt ?? ""]),
+      this.session?.id ?? null,
+    ]);
+    if (signature === this.loadedSignature) return;
+    this.loadedSignature = signature;
     // Перечитывание с сервера не должно сбрасывать то, что игрок делает руками:
     // перенос здания и начатую постановку из панели. Иначе через секунду после
     // захвата всё отменялось (любой опрос заканчивается этим вызовом).
@@ -1233,8 +1236,17 @@ export class PreviewScene {
       ? { id: this.session.id, kind: this.session.kind as string, anchor: this.session.anchor, rot: this.session.rot }
       : null;
     const keepDrag = this.dragStart;
+    const heldPlacement = keepSession?.id ? this.layout.get(keepSession.id) : undefined;
+    const heldKind = keepSession?.id ? this.buildingKinds.get(keepSession.id) : undefined;
 
     this.clearBuildings(keepSession !== null);
+
+    // Держим здание в раскладке на исходной клетке, пока игрок его несёт:
+    // иначе moveBuilding не найдёт его и здание пропадёт при переносе.
+    if (keepSession?.id && heldPlacement && heldKind) {
+      this.buildingKinds.set(keepSession.id, heldKind);
+      this.layout.adopt(keepSession.id, heldPlacement.anchor, heldPlacement.rot, heldPlacement.shape);
+    }
 
     if (keepSession) {
       this.session = {
@@ -1247,7 +1259,14 @@ export class PreviewScene {
       this.ghost?.setEnabled(true);
       this.updateGhost();
     }
+    // Здание, которое игрок держит в руке, не восстанавливаем по серверным данным:
+    // сервер ещё помнит старое место, и оно вернулось бы на прежнюю клетку.
+    const heldId = keepSession ? keepSession.id : null;
     for (const b of list) {
+      if (heldId !== null && b.id === heldId) {
+        this.buildingKinds.set(b.id, (b.kind as BuildingKind) ?? "townhall");
+        continue;
+      }
       const kind = (b.kind as BuildingKind) ?? "townhall";
       // Строящееся здание получает метку с оставшимся временем.
       if (b.status === "building") this.underConstruction.add(b.id);
@@ -1260,6 +1279,7 @@ export class PreviewScene {
         this.setBuildLabel(b.id, new Date(b.finishesAt).getTime(), duration);
       }
     }
+    if (this.battleOn) this.refreshBattle();
   }
 
   /** Ставит новое здание и возвращает его id и параметры для сохранения на сервере. */
@@ -1273,7 +1293,8 @@ export class PreviewScene {
     if (!id) return null;
     this.buildingKinds.set(id, kind);
     this.syncBuilding(id);
-    this.session = { id: null, anchor: null, rot: 0, kind: this.nextKind };
+    this.session = null;
+    this.ghost?.setEnabled(false);
     return { id, anchorI: anchor.i, anchorJ: anchor.j, rot, kind };
   }
 
@@ -1284,8 +1305,8 @@ export class PreviewScene {
     const anchor = s.anchor;
     const rot = s.rot;
     if (!this.layout.move(id, anchor, rot, this.size, this.island)) return null;
-    this.syncBuilding(id);
     this.session = null;
+    this.syncBuilding(id);
     this.ghost?.setEnabled(false);
     const moved = { id, anchorI: anchor.i, anchorJ: anchor.j, rot };
     this.onBuildingMoved?.(moved);
