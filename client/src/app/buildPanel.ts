@@ -100,6 +100,8 @@ export interface PanelState {
   townhallLevel: number;
   /** Лимит склада: одинаковый для всех ресурсов, кроме дублонов. */
   storageLimit: number;
+  /** Сколько ступеней «Хранения» куплено. */
+  storageBought: number;
   /** Строители: занято и всего. */
   builders: { used: number; total: number };
   /** Золото для магазина. */

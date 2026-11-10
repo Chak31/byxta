@@ -1,6 +1,7 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color.js";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
+import { HighlightLayer } from "@babylonjs/core/Layers/highlightLayer.js";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight.js";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
@@ -100,37 +101,86 @@ export class PreviewScene {
   private rangeDisc: Mesh | null = null;
 
   /** Показать круг дальности у здания (или убрать, если id пуст или не оборона). */
-  /** Круги дальности всех стреляющих зданий (режим «просмотр боя»). */
   private battleDiscs = new Map<string, Mesh>();
+  private battleShooters: Mesh[] = [];
+  private battleGlow: HighlightLayer | null = null;
+  private battleTick: unknown = null;
 
   /**
-   * Просмотр боя: круг дальности у каждого стреляющего здания.
-   * Цвет и прозрачность задают, что видно без наведения.
+   * Просмотр боя: круг дальности у каждого стреляющего здания, цели в радиусе
+   * подсвечены, сами стреляющие пульсируют.
    */
   setBattleView(on: boolean) {
-    for (const d of this.battleDiscs.values()) d.dispose();
-    this.battleDiscs.clear();
+    this.clearBattleView();
     if (!on) return;
-    for (const placed of this.layout.list()) {
-      const id = placed.id;
-      const kind = this.buildingKinds.get(id);
-      const range = kind ? DEFENSE_RANGE[kind] : undefined;
-      const p = this.layout.get(id);
-      if (!range || !p) continue;
-      const disc = this.makeRangeDisc(id, kind!, range, p);
-      this.battleDiscs.set(id, disc);
+
+    const placed = this.layout.list();
+    const centers = new Map<string, { x: number; z: number }>();
+    for (const p of placed) {
+      const kind = this.buildingKinds.get(p.id);
+      const pl = this.layout.get(p.id);
+      if (!kind || !pl) continue;
+      centers.set(p.id, this.centerOf(pl.anchor, pl.rot, kind));
     }
+
+    const targets = new Set<string>();
+    for (const p of placed) {
+      const kind = this.buildingKinds.get(p.id);
+      const range = kind ? DEFENSE_RANGE[kind] : undefined;
+      const c = centers.get(p.id);
+      if (!range || !c) continue;
+      this.battleDiscs.set(p.id, this.makeRangeDisc(p.id, range, c));
+      for (const q of placed) {
+        if (q.id === p.id) continue;
+        const d = centers.get(q.id);
+        if (d && Math.hypot(d.x - c.x, d.z - c.z) <= range) targets.add(q.id);
+      }
+    }
+
+    this.battleGlow = new HighlightLayer("battleGlow", this.scene);
+    for (const id of targets) {
+      const mesh = this.buildingMeshes.get(id);
+      if (mesh) this.battleGlow.addMesh(mesh, Color3.FromHexString("#FFB347"));
+    }
+    for (const id of this.battleDiscs.keys()) {
+      const mesh = this.buildingMeshes.get(id);
+      if (!mesh) continue;
+      this.battleShooters.push(mesh);
+      this.battleGlow.addMesh(mesh, Color3.FromHexString("#FF6A55"));
+    }
+
+    const shooters = this.battleShooters;
+    this.battleTick = this.scene.onBeforeRenderObservable.add(() => {
+      const k = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * 3);
+      for (const d of this.battleDiscs.values()) {
+        d.scaling.set(1 + 0.03 * k, 1 + 0.03 * k, 1);
+        (d.material as StandardMaterial).alpha = 0.1 + 0.08 * k;
+      }
+      for (const m of shooters) m.scaling.set(1 + 0.05 * k, 1 + 0.05 * k, 1 + 0.05 * k);
+    });
   }
 
-  private makeRangeDisc(id: string, kind: string, range: number, p: { anchor: Cell; rot: Rotation }): Mesh {
+  private clearBattleView() {
+    if (this.battleTick) {
+      this.scene.onBeforeRenderObservable.remove(this.battleTick as never);
+      this.battleTick = null;
+    }
+    for (const d of this.battleDiscs.values()) d.dispose();
+    this.battleDiscs.clear();
+    for (const m of this.battleShooters) m.scaling.setAll(1);
+    this.battleShooters = [];
+    this.battleGlow?.dispose();
+    this.battleGlow = null;
+  }
+
+  private makeRangeDisc(id: string, range: number, c: { x: number; z: number }): Mesh {
     const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
     disc.rotation.x = Math.PI / 2;
-    const c = this.centerOf(p.anchor, p.rot, kind);
     disc.position.set(c.x, this.plateau + 0.03, c.z);
     const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
     mat.diffuseColor = Color3.FromHexString("#E0604F");
     mat.emissiveColor = Color3.FromHexString("#E0604F").scale(0.25);
-    mat.alpha = 0.14;
+    mat.alpha = 0.12;
     mat.specularColor = Color3.Black();
     mat.backFaceCulling = false;
     disc.material = mat;

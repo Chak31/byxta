@@ -10,7 +10,7 @@ import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { BUILDING_DEFS, buildSeconds, costFor, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { statsOf, type BuildingStat } from "@buhta/shared/buildingStats";
 import { dubloonsText, speedupPrice } from "@buhta/shared/speedup";
-import { RESEARCH_UNLOCK_TOWNHALL, storageBonusPercent, nextStorageStep } from "@buhta/shared/research";
+import { RESEARCH_UNLOCK_TOWNHALL, storageBonusPercent, nextStorageEffect } from "@buhta/shared/research";
 import { getIsland } from "@buhta/shared/island";
 import { START_ISLAND_INFO, islandFacts } from "./startIslands";
 import type { ResearchView } from "./buildPanel";
@@ -39,6 +39,8 @@ export interface BuildingView {
   removable: boolean;
   /** Множитель лимита склада от исследований. */
   storageBonus: number;
+  /** Купленные ступени «Хранения» (0–5). */
+  storageBought: number;
 }
 
 const RES_LABEL: Record<string, string> = {
@@ -68,18 +70,15 @@ function speedupButton(finishesAt: string | null, dubloons: number): string {
     </button>`;
 }
 
-/**
- * Склад: откуда берётся лимит и сколько даст следующая ступень «Хранения».
- * Бонус исследований — отдельно, чтобы было видно, за что проценты.
- */
+/** Склад: из чего складывается лимит и что даст следующая ступень «Хранения». */
 function storageBlockHtml(view: BuildingView): string {
-  const bought = boughtFromBonus(view.storageBonus);
-  const pct = storageBonusPercent(bought);
-  const next = nextStorageStep(bought);
+  const pct = storageBonusPercent(view.storageBought);
+  const next = nextStorageEffect(view.storageBought);
   const nextLine = next
-    ? `<div class="wh__next"><span>Следующая ступень «Хранения»</span>
+    ? `<div class="wh__next"><span>Следующая ступень «Хранения» — №${next.step}</span>
          <b>+${next.gained}% к лимиту</b><em>${next.gold} золота</em></div>`
-    : `<div class="wh__next wh__next--done"><span>«Хранение» полностью изучено</span><b>+${pct}%</b></div>`;
+    : `<div class="wh__next wh__next--done"><span>Все бонусы «Хранения» открыты</span><b>+${pct}%</b></div>`;
+  const basePart = (100 / (100 + pct)) * 100;
   return `<section class="wh">
     <header class="wh__head">
       <span class="wh__title">Откуда лимит</span>
@@ -87,7 +86,7 @@ function storageBlockHtml(view: BuildingView): string {
     </header>
     <div class="wh__row"><span>Базовый лимит склада</span><b>100%</b></div>
     <div class="wh__row"><span>Бонус исследований «Хранение»</span><b>${pct > 0 ? `+${pct}%` : "нет"}</b></div>
-    <div class="wh__bar" title="Доля базового лимита и бонуса"><i style="width:${(100 / (100 + pct) * 100).toFixed(1)}%"></i><em style="width:${(pct / (100 + pct) * 100).toFixed(1)}%"></em></div>
+    <div class="wh__bar" title="Базовый лимит и бонус исследований"><i style="width:${basePart.toFixed(1)}%"></i><em style="width:${(100 - basePart).toFixed(1)}%"></em></div>
     ${nextLine}
   </section>`;
 }
@@ -117,13 +116,6 @@ function islandBlockHtml(islandId: string): string {
     <div class="isl__row isl__row--good"><i>▲</i><span>${esc(bonus)}</span></div>
     <div class="isl__row isl__row--bad"><i>▼</i><span>${esc(minus)}</span></div>
   </section>`;
-}
-
-/** Число купленных ступеней по множителю лимита (1 → 0, 1.1 → 1, 1.3 → 4). */
-function boughtFromBonus(bonus: number): number {
-  if (bonus >= 1.29) return 4;
-  if (bonus >= 1.09) return 1;
-  return 0;
 }
 
 /** Блок характеристик: «сейчас → станет». */

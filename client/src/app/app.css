@@ -4244,3 +4244,156 @@ input[type="text"]:focus {
 .battle-toggle[hidden] {
   display: none;
 }
+
+
+/* ============================================================
+   Окно исследований: в стиле игры, без наложений.
+   ============================================================ */
+.bld--research {
+  width: min(680px, calc(100vw - 80px));
+}
+
+.bld--research .research__head {
+  padding: 16px 20px 14px;
+  font-size: 17px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #eaf8fd;
+  border-bottom: 1px solid rgba(147, 230, 244, 0.14);
+}
+
+.bld--research .research__head > button,
+.bld--research .panel__close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  color: #bfeef7;
+  background: rgba(143, 227, 241, 0.1);
+  border: 1px solid rgba(143, 227, 241, 0.3);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.bld--research .research__head > button:hover,
+.bld--research .panel__close:hover {
+  background: rgba(143, 227, 241, 0.22);
+  border-color: rgba(143, 227, 241, 0.6);
+}
+
+.bld--research .research__body {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+
+.bld--research .research__branch {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px 14px 12px;
+}
+
+/* Заголовок ветки: название переносится, бейдж не наезжает на соседа. */
+.bld--research .research__branch h4 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #f2fbff;
+}
+
+.bld--research .research__branch h4 span {
+  padding: 3px 9px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Шаги: узлы-точки вместо галочек, текст переносится. */
+.bld--research .research__branch ul {
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 0 0 0 16px;
+  border-left: 1px dashed rgba(143, 227, 241, 0.22);
+}
+
+.bld--research .research__step {
+  position: relative;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #7f97a4;
+}
+
+.bld--research .research__step b {
+  position: absolute;
+  left: -21px;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  display: block;
+  overflow: hidden;
+  font-size: 0;
+  border-radius: 50%;
+  background: #2a4150;
+}
+
+.bld--research .research__step--bought b {
+  background: #9fe8c0;
+  box-shadow: 0 0 8px rgba(159, 232, 192, 0.7);
+}
+
+.bld--research .research__step--next b {
+  background: #8fe3f1;
+  box-shadow: 0 0 10px rgba(143, 227, 241, 0.9);
+}
+
+/* Описания эффектов — читаемые строки с подложкой. */
+.bld--research .research__step {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.bld--research .research__step--bought {
+  background: rgba(159, 232, 192, 0.08);
+}
+
+.bld--research .research__step--next {
+  background: rgba(143, 227, 241, 0.08);
+}
+
+/* Метка «все ступени открыты» — пилюля. */
+.bld--research .research__done {
+  display: block;
+  margin-top: auto;
+  padding: 7px 10px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #9fe8c0;
+  border-radius: 999px;
+  background: rgba(159, 232, 192, 0.1);
+  border: 1px solid rgba(159, 232, 192, 0.3);
+}
+
+@media (max-width: 1100px) {
+  .bld--research .research__body {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================
+   Кнопка «Просмотр боя»: видна только в режиме строительства.
+   ============================================================ */
+.battle-toggle[hidden] {
+  display: none !important;
+}

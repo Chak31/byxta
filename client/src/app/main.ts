@@ -921,6 +921,7 @@ function showIsland(islandId: string): void {
     townhallLevel: 0,
     resources: {},
     storageLimit: 0,
+    storageBought: 0,
     builders: { used: 0, total: 3 },
     gold: 0,
     dubloons: 0,
@@ -1004,6 +1005,10 @@ function showIsland(islandId: string): void {
     // Режим строительства и кнопка выхода: держим в актуальном состоянии.
     const exitBtnNow = document.querySelector<HTMLButtonElement>(".build-exit");
     if (exitBtnNow) exitBtnNow.hidden = !(buildWanted && panel.open && panel.tab === "build" && panel.buildMode);
+    const battleNow = document.querySelector<HTMLButtonElement>(".battle-toggle");
+    const buildOn = buildWanted && panel.open && panel.tab === "build" && panel.buildMode;
+    if (battleNow) battleNow.hidden = !buildOn;
+    if (!buildOn) setBattleView(false);
     rebuildItems();
     selectedView = selectedInfo();
     renderPanel(panelEl, panel);
@@ -1447,18 +1452,19 @@ function showIsland(islandId: string): void {
       setBattleView(false);
     }
   };
-  /** Просмотр боя: круги дальности у всех стреляющих зданий. Только в режиме строительства. */
-  let battleOn = false;
-  const setBattleView = (on: boolean) => {
-    battleOn = on;
+  /** Просмотр боя: круги дальности и подсветка целей. Включается только в режиме строительства. */
+  function setBattleView(on: boolean) {
     scene.setBattleView(on);
     const btn = document.querySelector<HTMLButtonElement>(".battle-toggle");
     if (btn) {
       btn.setAttribute("aria-pressed", String(on));
       btn.classList.toggle("is-on", on);
     }
-  };
-  document.querySelector<HTMLButtonElement>(".battle-toggle")?.addEventListener("click", () => setBattleView(!battleOn));
+  }
+  document.querySelector<HTMLButtonElement>(".battle-toggle")?.addEventListener("click", () => {
+    const pressed = document.querySelector(".battle-toggle")?.getAttribute("aria-pressed") === "true";
+    setBattleView(!pressed);
+  });
 
   const enterBuildMode = () => {
     buildWanted = true;
@@ -1475,6 +1481,7 @@ function showIsland(islandId: string): void {
     // Кнопку прячем сразу: раньше она оставалась видимой после выхода.
     const exitBtn = document.querySelector<HTMLButtonElement>(".build-exit");
     if (exitBtn) exitBtn.hidden = true;
+    setBattleView(false);
     drawPanel();
   };
 
@@ -1513,9 +1520,11 @@ function showIsland(islandId: string): void {
         resources: Record<string, number>;
         limit: number;
         builders: { used: number; total: number };
+      storageBought: number;
       }>("GET", "/me/player");
       panel.resources = me.resources;
       panel.storageLimit = me.limit;
+      panel.storageBought = me.storageBought;
       panel.builders = me.builders;
 
       const shop = await authed<{
@@ -1643,7 +1652,8 @@ function showIsland(islandId: string): void {
       isTownhall: kind === "townhall",
       removable: def.removable,
       // Бонус склада виден, когда экран исследований уже загружен; иначе 1.
-      storageBonus: panel.research ? storageLimitBonus(panel.research.branches.find((b) => b.id === "storage")?.bought ?? 0) : 1,
+      storageBought: panel.storageBought,
+      storageBonus: storageLimitBonus(panel.storageBought),
     };
   };
 

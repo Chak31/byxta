@@ -81,10 +81,10 @@ export function storageLimitBonus(bought: number): number {
 
 /** Радиусы действия оборонных зданий, в клетках. Круг на земле — по ним. */
 export const DEFENSE_RANGE: Partial<Record<string, number>> = {
-  tower: 5,
-  battery: 7,
-  mortar: 12,
-  fort: 9,
+  tower: 16,
+  battery: 22,
+  mortar: 30,
+  fort: 26,
 };
 
 /** Процент бонуса к лимиту склада по купленным ступеням ветки «Хранение». */
@@ -92,12 +92,18 @@ export function storageBonusPercent(bought: number): number {
   return Math.round((storageLimitBonus(bought) - 1) * 100);
 }
 
-/** Следующая ступень «Хранения»: сколько добавит к лимиту и сколько стоит. Null, если все куплены. */
-export function nextStorageStep(bought: number): { percentAfter: number; gained: number; gold: number } | null {
-  if (bought >= RESEARCH_STEPS) return null;
-  const next = RESEARCH_BRANCHES_DEF.storage.steps[bought];
-  if (!next) return null;
-  const now = storageBonusPercent(bought);
-  const after = storageBonusPercent(bought + 1);
-  return { percentAfter: after, gained: after - now, gold: next.gold };
+/** Ближайшая ступень «Хранения», которая добавит процент к лимиту. Null — все такие ступени куплены. */
+export function nextStorageEffect(bought: number): { step: number; gained: number; gold: number } | null {
+  const now = storageLimitBonus(bought);
+  for (let k = bought + 1; k <= RESEARCH_STEPS; k++) {
+    const after = storageLimitBonus(k);
+    if (after > now) {
+      return {
+        step: k,
+        gained: Math.round((after - now) * 100),
+        gold: RESEARCH_BRANCHES_DEF.storage.steps[k - 1]!.gold,
+      };
+    }
+  }
+  return null;
 }

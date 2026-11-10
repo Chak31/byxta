@@ -178,6 +178,7 @@ export function createPlayerService(db: Db) {
         // Лимит общий для всех ресурсов склада; дублоны в него не входят.
         limit,
         storageLevel: level,
+        storageBought,
         builders: await builderState(userId),
       };
     },
