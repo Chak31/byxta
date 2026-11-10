@@ -100,6 +100,43 @@ export class PreviewScene {
   private rangeDisc: Mesh | null = null;
 
   /** Показать круг дальности у здания (или убрать, если id пуст или не оборона). */
+  /** Круги дальности всех стреляющих зданий (режим «просмотр боя»). */
+  private battleDiscs = new Map<string, Mesh>();
+
+  /**
+   * Просмотр боя: круг дальности у каждого стреляющего здания.
+   * Цвет и прозрачность задают, что видно без наведения.
+   */
+  setBattleView(on: boolean) {
+    for (const d of this.battleDiscs.values()) d.dispose();
+    this.battleDiscs.clear();
+    if (!on) return;
+    for (const id of this.layout.keys()) {
+      const kind = this.buildingKinds.get(id);
+      const range = kind ? DEFENSE_RANGE[kind] : undefined;
+      const p = this.layout.get(id);
+      if (!range || !p) continue;
+      const disc = this.makeRangeDisc(id, kind!, range, p);
+      this.battleDiscs.set(id, disc);
+    }
+  }
+
+  private makeRangeDisc(id: string, kind: string, range: number, p: { anchor: Cell; rot: Rotation }): Mesh {
+    const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
+    disc.rotation.x = Math.PI / 2;
+    const c = this.centerOf(p.anchor, p.rot, kind);
+    disc.position.set(c.x, this.plateau + 0.03, c.z);
+    const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
+    mat.diffuseColor = Color3.FromHexString("#E0604F");
+    mat.emissiveColor = Color3.FromHexString("#E0604F").scale(0.25);
+    mat.alpha = 0.14;
+    mat.specularColor = Color3.Black();
+    mat.backFaceCulling = false;
+    disc.material = mat;
+    disc.isPickable = false;
+    return disc;
+  }
+
   showRange(id: string | null) {
     this.rangeDisc?.dispose();
     this.rangeDisc = null;

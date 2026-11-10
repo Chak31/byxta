@@ -4059,6 +4059,7 @@ input[type="text"]:focus {
 }
 
 #ui > .bld-host > .bld {
+  z-index: 1;
   width: min(560px, calc(100vw - 40px));
   box-sizing: border-box;
   position: absolute;
@@ -4071,10 +4072,13 @@ input[type="text"]:focus {
   transition: translate 620ms cubic-bezier(0.2, 0.9, 0.2, 1);
 }
 
+/* Панель исследований стоит ПОД окном здания: при выезде она выходит
+   из-под него, а не поверх. Окно здания — выше (z-index). */
 #ui > .bld-host > .bld--research {
   position: absolute;
   left: 0;
   top: 0;
+  z-index: 0;
   width: var(--rs-panel-w);
   max-height: min(78vh, 720px);
   margin: 0;
@@ -4198,4 +4202,45 @@ input[type="text"]:focus {
 
 .isl__row--bad i {
   color: #f2a28a;
+}
+
+
+/* ============================================================
+   Кнопка «Просмотр боя» — рядом с выходом из строительства.
+   ============================================================ */
+.battle-toggle {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: #dcecf4;
+  background: linear-gradient(180deg, rgba(14, 36, 56, 0.9), rgba(8, 22, 36, 0.94));
+  border: 1px solid rgba(224, 96, 79, 0.45);
+  border-radius: 999px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  transition: background 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.battle-toggle:hover {
+  border-color: rgba(224, 96, 79, 0.8);
+}
+
+.battle-toggle.is-on {
+  color: #2a0d08;
+  background: linear-gradient(180deg, #f08a7a, #d9604f);
+  border-color: transparent;
+  box-shadow: 0 0 20px rgba(224, 96, 79, 0.55);
+}
+
+.battle-toggle[hidden] {
+  display: none;
 }
