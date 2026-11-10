@@ -992,6 +992,9 @@ function showIsland(islandId: string): void {
   let selectedView: BuildingView | null = null;
 
   const drawPanel = () => {
+    // Режим строительства и кнопка выхода: держим в актуальном состоянии.
+    const exitBtnNow = document.querySelector<HTMLButtonElement>(".build-exit");
+    if (exitBtnNow) exitBtnNow.hidden = !(buildWanted && panel.open && panel.tab === "build" && panel.buildMode);
     rebuildItems();
     selectedView = selectedInfo();
     renderPanel(panelEl, panel);
@@ -1001,6 +1004,18 @@ function showIsland(islandId: string): void {
 
   /** Подпись последней отрисовки окна: по ней понимаем, нужно ли перерисовывать. */
   let lastWindowSignature = "";
+
+  /** Закрыть окно здания: выбор снимаем, хост очищаем. */
+  const closeBuildingWindow = () => {
+    panel.selected = null;
+    panel.research = null;
+    const host = document.getElementById("bldHost");
+    if (host) {
+      host.classList.remove("is-open", "is-research");
+      host.innerHTML = "";
+    }
+    lastWindowSignature = "";
+  };
 
   /** Окно выбранного здания: крупно по центру, с исследованиями внутри ратуши. */
   const drawBuildingWindow = () => {
@@ -1016,7 +1031,16 @@ function showIsland(islandId: string): void {
     }
     // Перерисовываем только при смене содержимого: иначе анимация входа
     // запускалась каждый раз и окно мигало.
-    const signature = [view.id, view.kind, view.level, view.status, view.finishesAt, panel.research ? "r" : "-", panel.dubloons].join("|");
+    // Подпись включает факт открытых исследований: по ней решаем, перерисовывать ли.
+    const signature = [
+      view.id,
+      view.kind,
+      view.level,
+      view.status,
+      view.finishesAt,
+      panel.research ? `r${panel.research.gold}:${panel.research.branches.map((b) => b.bought).join("")}` : "-",
+      panel.dubloons,
+    ].join("|");
     if (signature === lastWindowSignature) {
       updateBuildingProgress();
       return;
@@ -1031,6 +1055,30 @@ function showIsland(islandId: string): void {
     host.classList.add("is-open");
     bindBuildingWindow();
     updateBuildingProgress();
+
+    // Класс «рядом открыты исследования» ставим следующим кадром: если включить
+    // его вместе с разметкой, переход не запустится и панель появится рывком.
+    const wantResearch = !!panel.research;
+    const hasResearch = host.classList.contains("is-research");
+    if (wantResearch !== hasResearch) {
+      if (wantResearch) {
+        requestAnimationFrame(() => host.classList.add("is-research"));
+      } else {
+        // Закрытие: сначала доигрываем отъезд, потом убираем панель из разметки.
+        host.classList.remove("is-research");
+        window.setTimeout(() => {
+          if (!panel.research) {
+            const h = document.getElementById("bldHost");
+            if (h) {
+              h.classList.remove("is-open");
+              h.innerHTML = "";
+            }
+            lastWindowSignature = "";
+            drawBuildingWindow();
+          }
+        }, 340);
+      }
+    }
   };
 
   /** Полоса прогресса окна: обновляем каждый кадр, пока окно открыто. */
@@ -1262,7 +1310,11 @@ function showIsland(islandId: string): void {
       btn.onclick = () => {
         const tab = btn.dataset.tab as PanelTab;
         if (tab === "build") {
-          // Вкладка «Строить» только включает режим. Выход — «Готово», B или Esc:
+          // Любое действие с панелью закрывает окно здания: оно перекрывало её.
+          panel.selected = null;
+          panel.research = null;
+          closeBuildingWindow();
+          // Вкладка «Строить» только включает режим. Выход — капсула, B или Esc:
           // случайный клик по вкладке не должен выбрасывать из строительства.
           enterBuildMode();
           return;
@@ -1272,6 +1324,7 @@ function showIsland(islandId: string): void {
         // Ушли с «Строить» — окно здания закрываем: оно перекрывало бы панель.
         panel.selected = null;
         panel.research = null;
+        closeBuildingWindow();
         syncBuildMode();
         drawPanel();
       };
@@ -1356,6 +1409,9 @@ function showIsland(islandId: string): void {
     panel.held = null;
     scene.setBuildMode(false);
     panel.buildMode = false;
+    // Кнопку прячем сразу: раньше она оставалась видимой после выхода.
+    const exitBtn = document.querySelector<HTMLButtonElement>(".build-exit");
+    if (exitBtn) exitBtn.hidden = true;
     drawPanel();
   };
 

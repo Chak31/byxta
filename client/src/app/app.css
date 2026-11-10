@@ -3347,3 +3347,93 @@ input[type="text"]:focus {
   border-radius: 999px;
   cursor: pointer;
 }
+
+/* ============================================================
+   Окно здания + панель исследований рядом.
+   Панель разворачивается из нулевой ширины: окно уезжает влево
+   само, потому что группа центрируется flex-ом. translate не
+   используем — его перебивала анимация входа окна.
+   ============================================================ */
+
+#ui > .bld-host {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+/* Окно сдвигается плавно вместе с соседом: приращение ширины панели. */
+#ui > .bld-host > .bld {
+  flex: 0 0 auto;
+  transition: border-radius 200ms ease;
+}
+
+/* Панель исследований: сначала нулевая ширина, содержимое обрезано. */
+.bld--research {
+  flex: 0 0 auto;
+  width: 0;
+  padding: 0;
+  max-height: 100%;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  border-width: 0;
+  box-shadow: none;
+  transition:
+    width 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+#ui > .bld-host.is-research > .bld--research {
+  width: min(520px, calc(100vw - 620px));
+  padding: 18px 20px 20px;
+  opacity: 1;
+  pointer-events: auto;
+  border-width: 1px;
+  box-shadow: 26px 40px 90px rgba(0, 0, 0, 0.7);
+}
+
+/* Содержимое держит свою ширину: иначе при нулевой ширине панели оно сжималось. */
+.bld--research .research {
+  width: min(478px, calc(100vw - 662px));
+}
+
+/* Стык двух панелей: шва не видно, угол один общий. */
+#ui > .bld-host.is-research > .bld:not(.bld--research) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right-color: rgba(147, 230, 244, 0.06);
+}
+
+#ui > .bld-host.is-research > .bld--research {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.bld--research .research {
+  position: static;
+  max-height: none;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.bld--research .research__head {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.bld--research .research__body {
+  display: grid;
+  gap: 14px;
+}

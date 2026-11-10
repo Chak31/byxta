@@ -215,8 +215,11 @@ export function buildingWindowHtml(
       </div>
     </div>
 
-    ${research ? `<div class="bld__research">${researchHtml({ ...research, gold: options.gold })}</div>` : ""}
-  </aside>`;
+  </aside>
+
+  ${research ? `<aside class="bld bld--research" role="dialog" aria-label="Исследования">
+    ${researchHtml({ ...research, gold: options.gold })}
+  </aside>` : ""}`;
 }
 
 /** Длительность стройки для вида и уровня — одним местом, чтобы окно и таймер совпадали. */

@@ -283,7 +283,12 @@ export function buildSeconds(kind: string, level: number): number {
 
 // --- стоимость ---
 
-const COST_GROWTH = 1.35;
+/**
+ * Рост цены за уровень. Раньше было 1.35 при росте склада 1.17 — на 30 уровне
+ * ратуша стоила 2 408 460 дерева при лимите склада 40 570, в 59 раз больше.
+ * 1.19 против 1.20 у склада: улучшение всегда влезает, но требует прокачки склада.
+ */
+const COST_GROWTH = 1.19;
 
 /** Цена первого уровня. Дальше растёт на 35% за уровень. */
 const COST_BASE: Record<BuildingKind, Partial<Record<Resource, number>>> = {
@@ -347,7 +352,8 @@ export function isDecor(kind: string): kind is DecorKind {
  * хранение не влияет.
  */
 export function storageLimit(warehouseLevel: number): number {
-  return Math.round((500 * Math.pow(1.17, warehouseLevel - 1)) / 10) * 10;
+  // Рост 1.22 против цены 1.19: запас растёт, и даже форт влезает к 30 уровню.
+  return Math.round((600 * Math.pow(1.22, warehouseLevel - 1)) / 10) * 10;
 }
 
 // --- открытия ---

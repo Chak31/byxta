@@ -643,8 +643,8 @@ export class PreviewScene {
     return this.buildingKinds.get(id) ?? "townhall";
   }
 
-  clearBuildings() {
-    this.cancelSession();
+  clearBuildings(keepSession = false) {
+    if (!keepSession) this.cancelSession();
     for (const scaffold of this.scaffolds.values()) scaffold.dispose();
     this.scaffolds.clear();
     this.underConstruction.clear();
@@ -1120,7 +1120,27 @@ export class PreviewScene {
       finishesAt?: string | null;
     }>,
   ) {
-    this.clearBuildings();
+    // Перечитывание с сервера не должно сбрасывать то, что игрок делает руками:
+    // перенос здания и начатую постановку из панели. Иначе через секунду после
+    // захвата всё отменялось (любой опрос заканчивается этим вызовом).
+    const keepSession = this.session
+      ? { id: this.session.id, kind: this.session.kind as string, anchor: this.session.anchor, rot: this.session.rot }
+      : null;
+    const keepDrag = this.dragStart;
+
+    this.clearBuildings(keepSession !== null);
+
+    if (keepSession) {
+      this.session = {
+        id: keepSession.id,
+        kind: keepSession.kind as never,
+        anchor: keepSession.anchor,
+        rot: keepSession.rot,
+      };
+      this.dragStart = keepDrag;
+      this.ghost?.setEnabled(true);
+      this.updateGhost();
+    }
     for (const b of list) {
       const kind = (b.kind as BuildingKind) ?? "townhall";
       // Строящееся здание получает метку с оставшимся временем.
