@@ -448,6 +448,12 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   // Состояние панели берётся из модели: перерисовка не должна его сбрасывать.
   container.dataset.state = state.open ? "open" : "collapsed";
 
+  // Перерисовка пересоздаёт DOM, а вместе с ним сбрасывает прокрутку карточек.
+  // Запоминаем позицию и возвращаем её после вставки.
+  const prevCards = container.querySelector<HTMLElement>(".panel__cards");
+  const scrollX = prevCards?.scrollLeft ?? 0;
+  const scrollY = prevCards?.scrollTop ?? 0;
+
   container.innerHTML = `
     <button type="button" class="panel__collapse" data-act="collapse" title="Свернуть панель">${COLLAPSE_ICON}</button>
     <div class="panel__head">
@@ -462,6 +468,12 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       <span class="panel__problem">${state.problem ? esc(SITING_TEXT[state.problem]) : ""}</span>
       ${doneButton}
     </div>`;
+
+  const cardsEl = container.querySelector<HTMLElement>(".panel__cards");
+  if (cardsEl) {
+    cardsEl.scrollLeft = scrollX;
+    cardsEl.scrollTop = scrollY;
+  }
 }
 
 function cardHtml(item: PanelItem, state: PanelState): string {

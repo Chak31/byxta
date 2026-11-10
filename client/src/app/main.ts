@@ -1305,11 +1305,7 @@ function showIsland(islandId: string): void {
         const kind = btn.dataset.decor as BuildingKind;
         const d = panel.decor.find((x) => x.kind === kind);
         if (!d || d.inPanel <= 0) return;
-        if (!scene.isBuildMode) {
-          panel.tab = "build";
-          panel.open = true;
-          syncBuildMode();
-        }
+        if (!buildWanted) enterBuildMode();
         scene.setBuildingKind(kind);
         panel.held = kind;
         setError("");
@@ -1350,6 +1346,8 @@ function showIsland(islandId: string): void {
           return;
         }
         // Режим строительства живёт только на вкладке «Строить».
+        // Свёрнутая панель разворачивается и открывает нажатую вкладку.
+        panel.open = true;
         panel.tab = tab;
         // Ушли с «Строить» — окно здания закрываем: оно перекрывало бы панель.
         panel.selected = null;
@@ -1395,8 +1393,9 @@ function showIsland(islandId: string): void {
           return;
         }
 
-        // Взяли здание в руку: включаем режим и ставим вид.
-        if (!scene.isBuildMode) scene.setBuildMode(true);
+        // Взяли здание в руку: режим включаем через buildWanted, иначе
+        // syncBuildMode (из drawPanel) выключит его и спрячет кнопку «Выйти».
+        if (!buildWanted) enterBuildMode();
         scene.setBuildingKind(kind);
         panel.held = kind;
         setError("");

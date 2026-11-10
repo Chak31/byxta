@@ -820,7 +820,16 @@ export class PreviewScene {
    * Работает и по пустой земле — там POINTERTAP не приходит, а снять выбор надо.
    */
   private pickBuildingAtPress() {
-    const pick = this.scene.pick(this.scene.pointerX, this.scene.pointerY, (m) => m.name.startsWith(BUILDING_PREFIX));
+    // Выбор не делаем на нажатие: иначе вращение камеры, начатое над зданием,
+    // открывает его окно. Решаем на отпускании — см. onPointerUp.
+    this.pressPick = { x: this.scene.pointerX, y: this.scene.pointerY };
+  }
+
+  /** Здание под курсором в момент нажатия (для выбора, если мышь не сдвинулась). */
+  private pressPick: { x: number; y: number } | null = null;
+
+  private selectBuildingAt(x: number, y: number) {
+    const pick = this.scene.pick(x, y, (m) => m.name.startsWith(BUILDING_PREFIX));
     const id = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name.slice(BUILDING_PREFIX.length) : null;
     this.showRange(id);
     this.onBuildingPick?.(id);
@@ -828,6 +837,13 @@ export class PreviewScene {
 
   /** Отпускание: если тащили — ставим на место под курсором или возвращаем. */
   private onPointerUp() {
+    const pp = this.pressPick;
+    this.pressPick = null;
+    if (pp && !this.buildMode) {
+      const moved = Math.hypot(this.scene.pointerX - pp.x, this.scene.pointerY - pp.y);
+      // Палец почти не двигался — это клик, а не вращение камеры.
+      if (moved < PreviewScene.DRAG_PX) this.selectBuildingAt(pp.x, pp.y);
+    }
     const d = this.dragStart;
     this.dragStart = null;
     this.lockCameraRotate(false);
@@ -911,7 +927,8 @@ export class PreviewScene {
       plane.isPickable = false;
       plane.parent = mesh;
       plane.position.y = mesh.getBoundingInfo().boundingBox.extendSize.y + 0.95;
-      const tex = new DynamicTexture(`labelTex_${id}`, { width: 256, height: 80 }, this.scene, false);
+      const tex = new DynamicTexture(`labelTex_${id}`, { width: 512, height: 160 }, this.scene, false);
+      // Текстура вдвое плотнее: текст чёткий на любом приближении.
       tex.hasAlpha = true;
       const mat = new StandardMaterial(`labelMat_${id}`, this.scene);
       mat.diffuseTexture = tex;
@@ -941,27 +958,27 @@ export class PreviewScene {
     label.lastPct = pct;
 
     const ctx = label.tex.getContext();
-    ctx.clearRect(0, 0, 256, 80);
+    ctx.clearRect(0, 0, 512, 160);
 
     // Фона нет: только цифры с обводкой. Пять таких надписей не забивают экран.
-    ctx.font = "600 30px system-ui, sans-serif";
+    ctx.font = "700 64px system-ui, sans-serif";
     const w = ctx.measureText(text).width;
-    const cx = 128;
-    ctx.lineWidth = 5;
+    const cx = 256;
+    ctx.lineWidth = 10;
     ctx.strokeStyle = "rgba(4, 12, 20, 0.85)";
     ctx.lineJoin = "round";
-    ctx.strokeText(text, cx - w / 2, 40);
+    ctx.strokeText(text, cx - w / 2, 92);
     ctx.fillStyle = left === 0 ? "#9FE8C0" : "#EAF6FB";
-    ctx.fillText(text, cx - w / 2, 40);
+    ctx.fillText(text, cx - w / 2, 92);
 
     // Тонкая полоса под цифрами, без подложки.
-    const barW = Math.max(46, w + 10);
+    const barW = Math.max(92, w + 20);
     const barX = cx - barW / 2;
-    const barY = 50;
+    const barY = 112;
     ctx.fillStyle = "rgba(6, 18, 28, 0.6)";
-    ctx.fillRect(barX, barY, barW, 5);
+    ctx.fillRect(barX, barY, barW, 10);
     ctx.fillStyle = left === 0 ? "#6FD6A4" : pct > 0.6 ? "#8FE3F1" : "#F3D6A0";
-    ctx.fillRect(barX, barY, Math.max(3, barW * pct), 5);
+    ctx.fillRect(barX, barY, Math.max(6, barW * pct), 10);
 
     label.tex.update();
   }

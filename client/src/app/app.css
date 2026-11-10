@@ -3757,3 +3757,40 @@ input[type="text"]:focus {
 .panel__warn {
   font-variant-numeric: tabular-nums;
 }
+
+
+/* ============================================================
+   Нижняя панель: плавное сворачивание и разворачивание.
+   Высота и отступы едут с одной кривой; содержимое уезжает вниз и
+   гаснет, а вкладки остаются на месте, чтобы не было рывка.
+   ============================================================ */
+.panel {
+  transition:
+    height 420ms cubic-bezier(0.32, 0.72, 0, 1),
+    padding 420ms cubic-bezier(0.32, 0.72, 0, 1),
+    box-shadow 420ms ease;
+}
+
+.panel__cats,
+.panel__cards,
+.panel__foot {
+  transition:
+    opacity 260ms ease 60ms,
+    transform 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.panel[data-state="collapsed"] .panel__cats,
+.panel[data-state="collapsed"] .panel__cards,
+.panel[data-state="collapsed"] .panel__foot {
+  transition-delay: 0ms;
+  transform: translateY(18px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .panel__cats,
+  .panel__cards,
+  .panel__foot {
+    transition: none;
+  }
+}
