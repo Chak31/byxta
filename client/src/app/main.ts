@@ -1018,67 +1018,91 @@ function showIsland(islandId: string): void {
   };
 
   /** Окно выбранного здания: крупно по центру, с исследованиями внутри ратуши. */
+  /** Таймер снятия панели исследований после закрытия (ждём окончания отъезда). */
+  let researchTimer = 0;
+  /** Подпись панели исследований: по ней понимаем, менять ли её. */
+  let lastResearchSig = "";
+
   const drawBuildingWindow = () => {
     const host = document.getElementById("bldHost");
     if (!host) return;
     const view = selectedView;
 
     if (!view) {
-      host.classList.remove("is-open");
+      host.classList.remove("is-open", "is-research");
       host.innerHTML = "";
       lastWindowSignature = "";
+      lastResearchSig = "";
       return;
     }
-    // Перерисовываем только при смене содержимого: иначе анимация входа
-    // запускалась каждый раз и окно мигало.
-    // Подпись включает факт открытых исследований: по ней решаем, перерисовывать ли.
-    const signature = [
-      view.id,
-      view.kind,
-      view.level,
-      view.status,
-      view.finishesAt,
-      panel.research ? `r${panel.research.gold}:${panel.research.branches.map((b) => b.bought).join("")}` : "-",
-      panel.dubloons,
-    ].join("|");
-    if (signature === lastWindowSignature) {
-      updateBuildingProgress();
-      return;
-    }
-    lastWindowSignature = signature;
 
-    host.innerHTML = buildingWindowHtml(view, panel.resources, panel.research, {
+    // Основное окно пересоздаём только при смене его данных: иначе заново
+    // запускается анимация входа и окно мигает.
+    const mainSig = [view.id, view.kind, view.level, view.status, view.finishesAt, panel.dubloons].join("|");
+    const researchSig = panel.research
+      ? `r${panel.research.gold}:${panel.research.branches.map((b) => b.bought).join("")}`
+      : "-";
+    const html = buildingWindowHtml(view, panel.resources, panel.research, {
       gold: panel.gold,
       townhallLevel: panel.townhallLevel,
       dubloons: panel.dubloons,
     });
-    host.classList.add("is-open");
+
+    if (mainSig !== lastWindowSignature || !host.querySelector(":scope > .bld:not(.bld--research)")) {
+      host.innerHTML = html;
+      host.classList.add("is-open");
+      host.classList.toggle("is-research", !!panel.research);
+      lastWindowSignature = mainSig;
+      lastResearchSig = researchSig;
+      bindBuildingWindow();
+      updateBuildingProgress();
+      return;
+    }
+
+    // Основное окно не трогаем: меняем только панель исследований.
+    if (researchSig === lastResearchSig) {
+      updateBuildingProgress();
+      return;
+    }
+    lastResearchSig = researchSig;
+
+    // Кнопка «Исследования» в основном окне показывает текущее состояние панели.
+    // Окно не пересоздаём, поэтому обновляем её на месте.
+    const tab = host.querySelector<HTMLButtonElement>(
+      ":scope > .bld:not(.bld--research) [data-act='research'], :scope > .bld:not(.bld--research) [data-act='research-close']",
+    );
+    if (tab) {
+      const open = !!panel.research;
+      tab.dataset.act = open ? "research-close" : "research";
+      tab.classList.toggle("is-on", open);
+    }
+
+    if (panel.research) {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = html;
+      const panelEl2 = tpl.content.querySelector(".bld--research");
+      if (!panelEl2) return;
+      const old = host.querySelector(".bld--research");
+      if (old) old.replaceWith(panelEl2);
+      else host.appendChild(panelEl2);
+      if (researchTimer) {
+        window.clearTimeout(researchTimer);
+        researchTimer = 0;
+      }
+      // Принудительный пересчёт стиля: без него панель стартует сразу с полной
+      // шириной и переход не запускается.
+      void host.offsetWidth;
+      host.classList.add("is-research");
+    } else {
+      host.classList.remove("is-research");
+      if (researchTimer) window.clearTimeout(researchTimer);
+      researchTimer = window.setTimeout(() => {
+        researchTimer = 0;
+        if (!panel.research) host.querySelector(".bld--research")?.remove();
+      }, 340);
+    }
     bindBuildingWindow();
     updateBuildingProgress();
-
-    // Класс «рядом открыты исследования» ставим следующим кадром: если включить
-    // его вместе с разметкой, переход не запустится и панель появится рывком.
-    const wantResearch = !!panel.research;
-    const hasResearch = host.classList.contains("is-research");
-    if (wantResearch !== hasResearch) {
-      if (wantResearch) {
-        requestAnimationFrame(() => host.classList.add("is-research"));
-      } else {
-        // Закрытие: сначала доигрываем отъезд, потом убираем панель из разметки.
-        host.classList.remove("is-research");
-        window.setTimeout(() => {
-          if (!panel.research) {
-            const h = document.getElementById("bldHost");
-            if (h) {
-              h.classList.remove("is-open");
-              h.innerHTML = "";
-            }
-            lastWindowSignature = "";
-            drawBuildingWindow();
-          }
-        }, 340);
-      }
-    }
   };
 
   /** Полоса прогресса окна: обновляем каждый кадр, пока окно открыто. */
