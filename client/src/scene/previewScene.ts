@@ -111,7 +111,8 @@ export class PreviewScene {
     for (const d of this.battleDiscs.values()) d.dispose();
     this.battleDiscs.clear();
     if (!on) return;
-    for (const id of this.layout.keys()) {
+    for (const placed of this.layout.list()) {
+      const id = placed.id;
       const kind = this.buildingKinds.get(id);
       const range = kind ? DEFENSE_RANGE[kind] : undefined;
       const p = this.layout.get(id);

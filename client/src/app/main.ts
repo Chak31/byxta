@@ -886,6 +886,11 @@ function showIsland(islandId: string): void {
       <span>Выйти из режима строительства</span>
     </button>
 
+    <button type="button" class="battle-toggle" data-act="battle" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>
+      <span>Просмотр боя</span>
+    </button>
+
     <div class="bld-host" id="bldHost"></div>
 
     <div class="panel" id="panel" data-state="collapsed">
@@ -1434,11 +1439,27 @@ function showIsland(islandId: string): void {
     // Капсула выхода видна только в режиме строительства.
     const exitBtn = document.querySelector<HTMLButtonElement>(".build-exit");
     if (exitBtn) exitBtn.hidden = !on;
+    const battleBtn = document.querySelector<HTMLButtonElement>(".battle-toggle");
+    if (battleBtn) battleBtn.hidden = !on;
     if (!on) {
       buildWanted = false;
       panel.held = null;
+      setBattleView(false);
     }
   };
+  /** Просмотр боя: круги дальности у всех стреляющих зданий. Только в режиме строительства. */
+  let battleOn = false;
+  const setBattleView = (on: boolean) => {
+    battleOn = on;
+    scene.setBattleView(on);
+    const btn = document.querySelector<HTMLButtonElement>(".battle-toggle");
+    if (btn) {
+      btn.setAttribute("aria-pressed", String(on));
+      btn.classList.toggle("is-on", on);
+    }
+  };
+  document.querySelector<HTMLButtonElement>(".battle-toggle")?.addEventListener("click", () => setBattleView(!battleOn));
+
   const enterBuildMode = () => {
     buildWanted = true;
     panel.tab = "build";
