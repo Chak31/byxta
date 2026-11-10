@@ -1479,7 +1479,6 @@ function showIsland(islandId: string): void {
     return el;
   };
 
-  /** Перерисовать список стреляющих зданий: только построенные, с уровнем. */
   function drawBattleList(): void {
     const el = battleListEl();
     el.hidden = !battleOn;
@@ -1487,33 +1486,82 @@ function showIsland(islandId: string): void {
     const shooters = serverBuildings.filter(
       (b) => b.status === "ready" && SHOOTER_LABEL[b.kind] !== undefined,
     );
-    const rows = shooters
-      .map((b) => {
-        const on = battleFocus === b.id ? " is-on" : "";
-        return `<button type="button" class="battle-list__row${on}" data-battle="${b.id}">
-          <span class="battle-list__name">${esc(SHOOTER_LABEL[b.kind]!)}</span>
-          <span class="battle-list__lvl">ур. ${b.level}</span>
-          <span class="battle-list__range">${DEFENSE_RANGE[b.kind as BuildingKind] ?? 0} кл.</span>
-        </button>`;
-      })
+    // Группы по типу: башни, батареи, мортиры, форты. Внутри — по уровню, сильнее вверх.
+    const groups = Object.keys(SHOOTER_LABEL)
+      .map((kind) => ({
+        kind,
+        items: shooters.filter((b) => b.kind === kind).sort((x, y) => y.level - x.level),
+      }))
+      .filter((g) => g.items.length > 0);
+    const rowHtml = (b: BuildingDto) => {
+      const on = battleFocus === b.id ? " is-on" : "";
+      return `<button type="button" class="battle-list__row${on}" data-battle="${b.id}">
+        <span class="battle-list__name">${esc(SHOOTER_LABEL[b.kind]!)} <em>#${b.anchorI}·${b.anchorJ}</em></span>
+        <span class="battle-list__lvl">ур. ${b.level}</span>
+        <span class="battle-list__range">${DEFENSE_RANGE[b.kind as BuildingKind] ?? 0} кл.</span>
+      </button>`;
+    };
+    const groupsHtml = groups
+      .map(
+        (g) => `<section class="battle-list__group">
+          <header class="battle-list__grouphead">
+            <span>${esc(SHOOTER_LABEL[g.kind]!)}</span>
+            <b>${g.items.length}</b>
+          </header>
+          ${g.items.map(rowHtml).join("")}
+        </section>`,
+      )
       .join("");
+    const selected = battleFocus ? serverBuildings.find((b) => b.id === battleFocus) : null;
+    const info = selected
+      ? `<button type="button" class="battle-list__info" data-battle-info="${selected.id}">Информация о здании</button>`
+      : "";
     el.innerHTML = `
       <header class="battle-list__head">
         <span>Стреляющие здания</span>
         <button type="button" class="battle-list__all${battleFocus === null ? " is-on" : ""}" data-battle="">Все</button>
       </header>
-      ${rows || `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`}`;
+      ${groupsHtml || `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`}
+      ${info}`;
     el.querySelectorAll<HTMLButtonElement>("[data-battle]").forEach((btn) => {
       btn.onclick = () => {
         const id = btn.dataset.battle || null;
-        // Повторный клик по выбранному — возвращаем общий вид.
         battleFocus = id !== null && battleFocus === id ? null : id;
         applyBattleView();
       };
     });
+    el.querySelector<HTMLButtonElement>("[data-battle-info]")?.addEventListener("click", () => {
+      // Окно информации открывается поверх, режим строительства и просмотр боя не закрываются.
+      const id = selected?.id;
+      if (id) showBattleInfo(id);
+    });
   }
 
-  /** Применить текущий вид: круги и маркер в сцене, плюс список. */
+  /** Окно информации о стреляющем здании. Не закрывает режим строительства и просмотр боя. */
+  function showBattleInfo(id: string): void {
+    const b = serverBuildings.find((x) => x.id === id);
+    if (!b) return;
+    const name = SHOOTER_LABEL[b.kind] ?? b.kind;
+    const range = DEFENSE_RANGE[b.kind as BuildingKind] ?? 0;
+    let box = document.getElementById("battleInfo");
+    if (!box) {
+      box = document.createElement("aside");
+      box.id = "battleInfo";
+      box.className = "battle-info";
+      document.getElementById("ui")?.appendChild(box);
+    }
+    box.innerHTML = `
+      <header class="battle-info__head"><span>${esc(name)}</span>
+        <button type="button" class="battle-info__close" aria-label="Закрыть">×</button></header>
+      <div class="battle-info__rows">
+        <div><span>Уровень</span><b>${b.level}</b></div>
+        <div><span>Дальность</span><b>${range} кл.</b></div>
+        <div><span>Позиция</span><b>${b.anchorI}·${b.anchorJ}</b></div>
+        <div><span>Поворот</span><b>${b.rot * 90}°</b></div>
+      </div>`;
+    box.querySelector<HTMLButtonElement>(".battle-info__close")?.addEventListener("click", () => box?.remove());
+  }
+
   function applyBattleView(): void {
     scene.setBattleView(battleOn, battleFocus);
     const btn = document.querySelector<HTMLButtonElement>(".battle-toggle");

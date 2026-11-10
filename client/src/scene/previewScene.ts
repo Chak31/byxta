@@ -103,7 +103,6 @@ export class PreviewScene {
   private battleOn = false;
   private battleFocus: string | null = null;
   private battleDiscs = new Map<string, Mesh>();
-  private battleShooters = new Map<string, Mesh>();
 
   /**
    * Просмотр боя: круг дальности у каждого построенного стреляющего здания.
@@ -126,11 +125,9 @@ export class PreviewScene {
       const range = kind ? DEFENSE_RANGE[kind] : undefined;
       if (!kind || !range || this.underConstruction.has(id)) continue;
       if (this.battleFocus !== null && this.battleFocus !== id) continue;
-      const h = meshDims(kind).height;
-      const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
-      disc.rotation.x = Math.PI / 2;
-      disc.parent = mesh;
-      disc.position.set(0, -h / 2 + 0.12, 0);
+      // Круг — отдельный меш в мировых координатах (не дочерний), поэтому не
+      // обрезается плато при углах камеры и едет в обновлении кадра.
+      const disc = MeshBuilder.CreateGround(`range_${id}`, { width: range * 2, height: range * 2, subdivisions: 1 }, this.scene);
       disc.isPickable = false;
       const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
       mat.diffuseColor = Color3.FromHexString("#E0604F");
@@ -140,13 +137,11 @@ export class PreviewScene {
       mat.backFaceCulling = false;
       mat.disableDepthWrite = true;
       disc.material = mat;
+      disc.renderingGroupId = 1;
       this.battleDiscs.set(id, disc);
-      this.battleShooters.set(id, mesh);
       if (this.battleFocus === id) {
         const size = mesh.getBoundingInfo().boundingBox.extendSize;
         const ring = MeshBuilder.CreateTorus(`marker_${id}`, { diameter: Math.max(size.x, size.z) * 2 + 0.7, thickness: 0.07, tessellation: 56 }, this.scene);
-        ring.parent = mesh;
-        ring.position.set(0, -h / 2 + 0.14, 0);
         ring.isPickable = false;
         const rm = new StandardMaterial(`markerMat_${id}`, this.scene);
         rm.emissiveColor = Color3.FromHexString("#FFE08A");
@@ -155,14 +150,35 @@ export class PreviewScene {
         this.battleDiscs.set(`marker_${id}`, ring);
       }
     }
-    this.battleTick = this.scene.onBeforeRenderObservable.add(() => {
-      const k = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * 3);
-      for (const [key, d] of this.battleDiscs) {
-        if (key.startsWith("marker_")) continue;
-        (d.material as StandardMaterial).alpha = 0.16 + 0.1 * k;
+    this.placeBattleDiscs();
+    this.battleTick = this.scene.onBeforeRenderObservable.add(() => this.placeBattleDiscs());
+  }
+
+  /** Поставить круги и маркеры по текущим центрам (включая призрак переносимого здания). */
+  private placeBattleDiscs() {
+    const k = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * 3);
+    for (const [key, d] of this.battleDiscs) {
+      if (key.startsWith("marker_")) continue;
+      const id = key;
+      // Переносимое здание: круг следует за призраком, а не за пустой клеткой.
+      let center: { x: number; z: number } | null = null;
+      if (this.session?.id === id && this.session.anchor) {
+        center = this.centerOf(this.session.anchor, this.session.rot, this.buildingKinds.get(id) ?? "townhall");
+      } else {
+        const pl = this.layout.get(id);
+        if (pl) center = this.centerOf(pl.anchor, pl.rot, this.buildingKinds.get(id) ?? "townhall");
       }
-      for (const m of this.battleShooters.values()) m.scaling.setAll(1 + 0.03 * k);
-    });
+      if (center) d.position.set(center.x, this.plateau + 0.06, center.z);
+      (d.material as StandardMaterial).alpha = 0.16 + 0.1 * k;
+    }
+    for (const [key, d] of this.battleDiscs) {
+      if (!key.startsWith("marker_")) continue;
+      const id = key.slice("marker_".length);
+      const pl = this.layout.get(id);
+      if (!pl) continue;
+      const c = this.centerOf(pl.anchor, pl.rot, this.buildingKinds.get(id) ?? "townhall");
+      d.position.set(c.x, this.plateau + 0.12, c.z);
+    }
   }
 
   private clearBattle() {
@@ -170,9 +186,7 @@ export class PreviewScene {
       this.scene.onBeforeRenderObservable.remove(this.battleTick as never);
       this.battleTick = null;
     }
-    for (const m of this.battleShooters.values()) if (!m.isDisposed()) m.scaling.setAll(1);
-    this.battleShooters.clear();
-    for (const d of this.battleDiscs.values()) if (!d.isDisposed()) d.dispose();
+    for (const d of this.battleDiscs.values()) d.dispose();
     this.battleDiscs.clear();
   }
 
@@ -766,7 +780,9 @@ export class PreviewScene {
       const placed = this.placeBuilding();
       if (!placed) return;
       this.onBuildingPlaced?.(placed);
-      this.startNewBuilding();
+      // Здание поставлено: в руке ничего нет, пока игрок не выберет новое в панели.
+      this.session = null;
+      this.ghost?.setEnabled(false);
       return;
     }
     this.moveBuilding(s.id);
@@ -831,6 +847,10 @@ export class PreviewScene {
     lines.color = Color3.FromHexString("#E8C57A");
     lines.isPickable = false;
     lines.parent = building;
+    // Каркас рисуем поверх здания и с небольшим отступом: иначе линии лежат
+    // на тех же гранях, что куб, и мерцают (z-fighting) при повороте камеры.
+    lines.renderingGroupId = 1;
+    lines.position.y += 0.01;
     this.scaffolds.set(id, lines);
   }
 

@@ -4569,3 +4569,119 @@ input[type="text"]:focus {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============================================================
+   Список стреляющих: группы по типу, кнопка информации.
+   ============================================================ */
+.battle-list__group {
+  margin-bottom: 10px;
+}
+
+.battle-list__grouphead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8fb6c6;
+}
+
+.battle-list__grouphead b {
+  font-variant-numeric: tabular-nums;
+  color: #bfeef7;
+}
+
+.battle-list__name em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: #6f8c99;
+  font-variant-numeric: tabular-nums;
+}
+
+.battle-list__info {
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #04202b;
+  background: linear-gradient(180deg, #b6f2fb, #5cc9dd);
+  border: none;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+/* Окно информации: поверх списка, справа от него, не трогает режим. */
+.battle-info {
+  position: fixed;
+  left: 292px;
+  top: 110px;
+  z-index: 36;
+  width: 240px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(14, 36, 56, 0.96), rgba(8, 22, 36, 0.97));
+  border: 1px solid rgba(147, 230, 244, 0.3);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  color: #dcecf4;
+}
+
+.battle-info__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f2fbff;
+}
+
+.battle-info__close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  color: #bfeef7;
+  background: rgba(143, 227, 241, 0.1);
+  border: 1px solid rgba(143, 227, 241, 0.3);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.battle-info__rows {
+  display: grid;
+  gap: 6px;
+}
+
+.battle-info__rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  color: #9fb8c4;
+}
+
+.battle-info__rows b {
+  color: #eaf8fd;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Отступ 2px между окном ратуши и окном исследований. */
+:root {
+  --rs-gap: 2px;
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --rs-gap: 2px;
+  }
+}
