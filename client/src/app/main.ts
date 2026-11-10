@@ -1528,10 +1528,19 @@ function showIsland(islandId: string): void {
 
     const res = items
       .map(([icon, name, value, capped]) => {
-        const shown = capped && limit > 0 ? `${fmt(value)} / ${fmt(limit)}` : fmt(value);
-        const full = capped && limit > 0 && value >= limit;
-        return `<span class="hud__item${full ? " is-full" : ""}" title="${name}">
-          <i aria-hidden="true">${icon}</i>${shown}
+        const hasLimit = capped && limit > 0;
+        const shown = hasLimit ? `<b>${fmt(value)}</b><em>/ ${fmt(limit)}</em>` : `<b>${fmt(value)}</b>`;
+        const full = hasLimit && value >= limit;
+        const pct = hasLimit ? Math.min(100, (value / limit) * 100) : 0;
+        const bar = hasLimit
+          ? `<span class="hud__fill" style="width:${pct.toFixed(1)}%"></span>`
+          : "";
+        return `<span class="hud__item${full ? " is-full" : ""}${hasLimit ? " has-limit" : ""}" title="${name}${
+          hasLimit ? ` — ${pct.toFixed(0)}% склада` : ""
+        }">
+          <i class="hud__ico" aria-hidden="true">${icon}</i>
+          <span class="hud__val">${shown}</span>
+          ${bar}
         </span>`;
       })
       .join("");

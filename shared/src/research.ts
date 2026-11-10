@@ -86,3 +86,18 @@ export const DEFENSE_RANGE: Partial<Record<string, number>> = {
   mortar: 12,
   fort: 9,
 };
+
+/** Процент бонуса к лимиту склада по купленным ступеням ветки «Хранение». */
+export function storageBonusPercent(bought: number): number {
+  return Math.round((storageLimitBonus(bought) - 1) * 100);
+}
+
+/** Следующая ступень «Хранения»: сколько добавит к лимиту и сколько стоит. Null, если все куплены. */
+export function nextStorageStep(bought: number): { percentAfter: number; gained: number; gold: number } | null {
+  if (bought >= RESEARCH_STEPS) return null;
+  const next = RESEARCH_BRANCHES_DEF.storage.steps[bought];
+  if (!next) return null;
+  const now = storageBonusPercent(bought);
+  const after = storageBonusPercent(bought + 1);
+  return { percentAfter: after, gained: after - now, gold: next.gold };
+}

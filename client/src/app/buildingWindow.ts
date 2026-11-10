@@ -10,7 +10,7 @@ import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { BUILDING_DEFS, buildSeconds, costFor, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { statsOf, type BuildingStat } from "@buhta/shared/buildingStats";
 import { dubloonsText, speedupPrice } from "@buhta/shared/speedup";
-import { RESEARCH_UNLOCK_TOWNHALL } from "@buhta/shared/research";
+import { RESEARCH_UNLOCK_TOWNHALL, storageBonusPercent, nextStorageStep } from "@buhta/shared/research";
 import type { ResearchView } from "./buildPanel";
 import { researchHtml } from "./buildPanel";
 import { formatCountdown, formatDuration } from "@buhta/shared/duration";
@@ -64,6 +64,37 @@ function speedupButton(finishesAt: string | null, dubloons: number): string {
       <span>Ускорить · ${dubloonsText(price)}</span>
       ${can ? "" : `<span class="bld__speedup-have">у вас ${dubloons}</span>`}
     </button>`;
+}
+
+/**
+ * Склад: откуда берётся лимит и сколько даст следующая ступень «Хранения».
+ * Бонус исследований — отдельно, чтобы было видно, за что проценты.
+ */
+function storageBlockHtml(view: BuildingView): string {
+  const bought = boughtFromBonus(view.storageBonus);
+  const pct = storageBonusPercent(bought);
+  const next = nextStorageStep(bought);
+  const nextLine = next
+    ? `<div class="wh__next"><span>Следующая ступень «Хранения»</span>
+         <b>+${next.gained}% к лимиту</b><em>${next.gold} золота</em></div>`
+    : `<div class="wh__next wh__next--done"><span>«Хранение» полностью изучено</span><b>+${pct}%</b></div>`;
+  return `<section class="wh">
+    <header class="wh__head">
+      <span class="wh__title">Откуда лимит</span>
+      <span class="wh__total">${pct > 0 ? `+${pct}%` : "базовый"}</span>
+    </header>
+    <div class="wh__row"><span>Базовый лимит склада</span><b>100%</b></div>
+    <div class="wh__row"><span>Бонус исследований «Хранение»</span><b>${pct > 0 ? `+${pct}%` : "нет"}</b></div>
+    <div class="wh__bar" title="Доля базового лимита и бонуса"><i style="width:${(100 / (100 + pct) * 100).toFixed(1)}%"></i><em style="width:${(pct / (100 + pct) * 100).toFixed(1)}%"></em></div>
+    ${nextLine}
+  </section>`;
+}
+
+/** Число купленных ступеней по множителю лимита (1 → 0, 1.1 → 1, 1.3 → 4). */
+function boughtFromBonus(bonus: number): number {
+  if (bonus >= 1.29) return 4;
+  if (bonus >= 1.09) return 1;
+  return 0;
 }
 
 /** Блок характеристик: «сейчас → станет». */
@@ -186,6 +217,7 @@ export function buildingWindowHtml(
     <div class="bld__body">
       ${about ? `<p class="bld__about">${esc(about)}</p>` : ""}
       ${progressBlock}
+      ${view.kind === "warehouse" ? storageBlockHtml(view) : ""}
       ${statsHtml(statsOf(view.kind, view.level, view.storageBonus))}
       ${upgradeBlock}
       ${def.needsWater ? `<p class="bld__hint">Можно ставить только у воды</p>` : ""}
