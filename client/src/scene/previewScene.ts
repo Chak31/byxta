@@ -1086,7 +1086,6 @@ export class PreviewScene {
     }
     this.placeMesh(mesh, p.anchor, p.rot, kind);
     mesh.setEnabled(true);
-    this.refreshLampSpots();
 
     // Строящееся видно сразу: полупрозрачный корпус и жёлтые леса.
     if (this.underConstruction.has(id)) {
@@ -1403,6 +1402,7 @@ export class PreviewScene {
         this.setBuildLabel(b.id, new Date(b.finishesAt).getTime(), duration);
       }
     }
+    this.refreshLampSpots();
     if (this.battleOn) this.refreshBattle();
   }
 
@@ -1529,13 +1529,24 @@ export class PreviewScene {
    */
   private refreshLampSpots(): void {
     if (!this.nightLights) return;
+    // Берём позицию из layout (anchor + rot), а не из меша: меш может быть ещё не поставлен.
+    const half = this.size / 2;
     const spots: Array<{ id: string; position: Vector3; radius: number; strength: number }> = [];
     for (const [id, mesh] of this.buildingMeshes) {
       const kind = this.buildingKinds.get(id);
       if (!kind || !mesh.isEnabled()) continue;
       const lit = kind === "decor_lamp" || kind === "lighthouse" || kind === "port";
       if (!lit) continue;
-      const pos = mesh.getAbsolutePosition().clone();
+      const p = this.layout.get(id);
+      if (!p) continue;
+      const cells = footprintCells(p.anchor, p.rot, shapeOf(kind));
+      let cx = 0;
+      let cz = 0;
+      for (const c of cells) {
+        cx += c.i + 0.5 - half;
+        cz += c.j + 0.5 - half;
+      }
+      const pos = new Vector3(cx / cells.length, this.plateau, cz / cells.length);
       pos.y += kind === "lighthouse" ? 5 : 1.6;
       spots.push({
         id,
