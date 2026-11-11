@@ -40,6 +40,7 @@ import { DEFENSE_RANGE } from "@buhta/shared/research";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { groundHeightAt } from "../core/terrain";
 import { buildBuildingModel } from "../core/buildingModels";
+import type { Material } from "@babylonjs/core/Materials/material.js";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
 
@@ -911,7 +912,13 @@ export class PreviewScene {
       this.scaffolds.delete(id);
     }
     const mesh = this.buildingMeshes.get(id);
-    if (mesh) mesh.material = this.buildingMaterial();
+    if (mesh) mesh.material = this.restoreMaterial(mesh);
+  }
+
+  /** Вернуть зданию его материал: у модели — цветной, у блока — общий бежевый. */
+  private restoreMaterial(mesh: Mesh): Material {
+    const stored = (mesh.metadata as { modelMat?: Material | null } | null)?.modelMat;
+    return stored ?? this.buildingMaterial();
   }
 
   /** Лежит ли точка (экранная) внутри панели строительства. */
@@ -1059,7 +1066,14 @@ export class PreviewScene {
       );
       mesh = model ?? MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, dims, this.scene);
       if (!model) mesh.material = this.buildingMaterial();
-      mesh.metadata = { width: dims.width, depth: dims.depth, model: model !== null };
+      // Материал модели (цветной MultiMaterial) запоминаем: иначе сброс лесов
+      // затрёт его плоским цветом и здание станет бежевой коробкой.
+      mesh.metadata = {
+        width: dims.width,
+        depth: dims.depth,
+        model: model !== null,
+        modelMat: model ? model.material : null,
+      };
       // Без этого здание не находится выбором (pick), и перетаскивание не начинается.
       mesh.isPickable = true;
       this.shadows.addShadowCaster(mesh);
