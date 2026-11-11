@@ -126,8 +126,8 @@ describe("магазин декора", () => {
       gold: number;
       items: Array<{ kind: string; price: number; purchased: number; inPanel: number }>;
     };
-    expect(body.items.length).toBe(3);
-    expect(body.items.map((i) => i.kind).sort()).toEqual(["decor_fountain", "decor_palm", "decor_statue"]);
+    expect(body.items.length).toBe(4);
+    expect(body.items.map((i) => i.kind).sort()).toEqual(["decor_fountain", "decor_lamp", "decor_palm", "decor_statue"]);
     expect(body.items.every((i) => i.price > 0)).toBe(true);
     expect(body.gold).toBeGreaterThan(0);
   });

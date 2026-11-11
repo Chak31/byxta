@@ -170,8 +170,8 @@ describe("список и каталог", () => {
     const res = await call("GET", "/me/buildings/catalog", p.token);
     expect(res.statusCode).toBe(200);
     const items = (res.json() as { items: Array<Record<string, unknown>> }).items;
-    // 11 обычных зданий и 3 вида декора.
-    expect(items.length).toBe(14);
+    // 11 обычных зданий и 4 вида декора (включая фонарный столб).
+    expect(items.length).toBe(15);
     const hall = items.find((i) => i.kind === "townhall")!;
     expect(hall.unlocked).toBe(true);
     expect(hall.limit).toBe(1);
