@@ -96,8 +96,6 @@ export class PreviewScene {
   /** Курсор над панелью строительства — подсветить её. Вызывается при движении. */
   onPanelHover?: (over: boolean) => void;
 
-  /** Круг дальности выбранного оборонного здания. */
-  private rangeDisc: Mesh | null = null;
 
   /** Показать круг дальности у здания (или убрать, если id пуст или не оборона). */
   private battleOn = false;
@@ -119,12 +117,12 @@ export class PreviewScene {
 
   private refreshBattle() {
     this.clearBattle();
-    if (!this.battleOn) return;
+    if (!this.battleOn || this.battleFocus === null) return;
     for (const [id, mesh] of this.buildingMeshes) {
       const kind = this.buildingKinds.get(id);
       const range = kind ? DEFENSE_RANGE[kind] : undefined;
       if (!kind || !range || this.underConstruction.has(id)) continue;
-      if (this.battleFocus !== null && this.battleFocus !== id) continue;
+      if (this.battleFocus !== id) continue;
       // Круг — отдельный меш в мировых координатах (не дочерний), поэтому не
       // обрезается плато при углах камеры и едет в обновлении кадра.
       // Круг, а не квадрат: диск в горизонтальной плоскости.
@@ -197,31 +195,6 @@ export class PreviewScene {
     }
     for (const d of this.battleDiscs.values()) d.dispose();
     this.battleDiscs.clear();
-  }
-
-  showRange(id: string | null) {
-    this.rangeDisc?.dispose();
-    this.rangeDisc = null;
-    if (!id) return;
-    const kind = this.buildingKinds.get(id);
-    const range = kind ? DEFENSE_RANGE[kind] : undefined;
-    const p = this.layout.get(id);
-    if (!range || !p) return;
-
-    const disc = MeshBuilder.CreateDisc(`range_${id}`, { radius: range, tessellation: 96 }, this.scene);
-    disc.rotation.x = Math.PI / 2;
-    // Центр круга — центр здания, чуть над землёй, чтобы не мерцал.
-    const c = this.centerOf(p.anchor, p.rot, kind ?? "townhall");
-    disc.position.set(c.x, this.plateau + 0.03, c.z);
-    const mat = new StandardMaterial(`rangeMat_${id}`, this.scene);
-    mat.diffuseColor = Color3.FromHexString("#E0604F");
-    mat.emissiveColor = Color3.FromHexString("#E0604F").scale(0.25);
-    mat.alpha = 0.16;
-    mat.specularColor = Color3.Black();
-    mat.backFaceCulling = false;
-    disc.material = mat;
-    disc.isPickable = false;
-    this.rangeDisc = disc;
   }
 
   /** Центр здания в мировых координатах (как у placeMesh). */
@@ -937,7 +910,6 @@ export class PreviewScene {
   private selectBuildingAt(x: number, y: number) {
     const pick = this.scene.pick(x, y, (m) => m.name.startsWith(BUILDING_PREFIX));
     const id = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name.slice(BUILDING_PREFIX.length) : null;
-    this.showRange(id);
     this.onBuildingPick?.(id);
   }
 

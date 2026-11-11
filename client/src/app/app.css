@@ -4868,3 +4868,27 @@ input[type="text"]:focus {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+
+
+/* ============================================================
+   Окно выбранного здания — под списком «Стреляющие».
+   ============================================================ */
+.battle-info {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: auto;
+  margin-top: 10px;
+  padding: 10px 12px;
+}
+
+.battle-info__note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #f0b8a8;
+}
+
+.battle-list__row.is-busy .battle-list__lvl {
+  color: #f0b8a8;
+}

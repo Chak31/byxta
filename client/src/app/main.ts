@@ -1497,9 +1497,7 @@ function showIsland(islandId: string): void {
       closeBattleInfo();
       return;
     }
-    const shooters = serverBuildings.filter(
-      (b) => b.status === "ready" && SHOOTER_LABEL[b.kind] !== undefined,
-    );
+    const shooters = serverBuildings.filter((b) => SHOOTER_LABEL[b.kind] !== undefined);
     const groups = Object.keys(SHOOTER_LABEL)
       .map((kind) => ({
         kind,
@@ -1508,9 +1506,10 @@ function showIsland(islandId: string): void {
       .filter((g) => g.items.length > 0);
     const rowHtml = (b: BuildingDto) => {
       const on = battleFocus === b.id ? " is-on" : "";
-      return `<button type="button" class="battle-list__row${on}" data-battle="${b.id}">
+      const busy = b.status !== "ready";
+      return `<button type="button" class="battle-list__row${on}${busy ? " is-busy" : ""}" data-battle="${b.id}">
         <span class="battle-list__name">${b.anchorI}·${b.anchorJ}</span>
-        <span class="battle-list__lvl">ур. ${b.level}</span>
+        <span class="battle-list__lvl">${busy ? busyWord(b) : `ур. ${b.level}`}</span>
       </button>`;
     };
     const groupHtml = (g: { kind: string; items: BuildingDto[] }) => {
@@ -1564,6 +1563,11 @@ function showIsland(islandId: string): void {
     }
   }
 
+  /** Слово о занятости здания для списка и окна: строится или улучшается. */
+  function busyWord(b: BuildingDto): string {
+    return b.level > 0 ? "улучшается" : "строится";
+  }
+
   /** Окно выбранного здания: уровень, дальность, кнопка улучшения. Не закрывает режимы. */
   function showBattleInfo(id: string): void {
     const b = serverBuildings.find((x) => x.id === id);
@@ -1576,7 +1580,7 @@ function showIsland(islandId: string): void {
       box = document.createElement("aside");
       box.id = "battleInfo";
       box.className = "battle-info";
-      document.getElementById("ui")?.appendChild(box);
+      battleListEl().appendChild(box);
     }
     const busy = b.status !== "ready";
     box.innerHTML = `
@@ -1587,6 +1591,7 @@ function showIsland(islandId: string): void {
         <div><span>Дальность</span><b>${range} кл.</b></div>
         <div><span>Клетка</span><b>${b.anchorI}·${b.anchorJ}</b></div>
       </div>
+      ${busy ? `<p class="battle-info__note">Не стреляет, пока ${busyWord(b)}.</p>` : ""}
       <button type="button" class="battle-info__up" data-up="${b.id}" ${busy ? "disabled" : ""}>
         ${busy ? "Идёт стройка" : `Улучшить до ур. ${b.level + 1}`}
       </button>`;
@@ -1622,6 +1627,7 @@ function showIsland(islandId: string): void {
   document.querySelector<HTMLButtonElement>(".battle-toggle")?.addEventListener("click", () => {
     battleOn = !battleOn;
     battleFocus = null;
+    closeBattleInfo();
     applyBattleView();
   });
 
