@@ -6,7 +6,7 @@ const BUILD_MARGIN = -0.02;
  * ставятся тут: часть клеток на суше, часть в воде. Запас на будущее — если
  * появятся большие причалы, полосу можно расширить одной правкой.
  */
-export const SHALLOW_BAND = 5;
+export const SHALLOW_BAND = 6;
 
 export interface IslandSpec {
   id: string;

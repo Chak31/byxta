@@ -38,6 +38,8 @@ import { Layout, footprintCells, type Rotation } from "@buhta/shared/placement";
 import { heightOf, shapeCells, shapeOf, defOf, isDecor, buildSeconds, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { DEFENSE_RANGE } from "@buhta/shared/research";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
+import { groundHeightAt } from "../core/terrain";
+import { buildWaterModel } from "../core/dockModel";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
 
@@ -1035,8 +1037,10 @@ export class PreviewScene {
     let mesh = this.buildingMeshes.get(id);
     if (mesh) {
       // Меш мог быть создан под другой вид: пересобираем, если размер изменился.
-      const m = mesh.getBoundingInfo().boundingBox.extendSize;
-      const same = Math.abs(m.x * 2 - dims.width) < 1e-6 && Math.abs(m.z * 2 - dims.depth) < 1e-6;
+      // Размер храним в метаданных меша: у модели-корня своей геометрии нет,
+      // и её границы не отражают размер здания.
+      const stored = mesh.metadata as { width?: number; depth?: number } | null;
+      const same = stored?.width === dims.width && stored?.depth === dims.depth;
       if (!same) {
         this.shadows.removeShadowCaster(mesh);
         mesh.dispose();
@@ -1044,8 +1048,12 @@ export class PreviewScene {
       }
     }
     if (!mesh) {
-      mesh = MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, dims, this.scene);
-      mesh.material = this.buildingMaterial();
+      const dock = defOf(kind)?.needsWater
+        ? buildWaterModel(this.scene, `${BUILDING_PREFIX}${id}`, kind, shapeOf(kind).along, shapeOf(kind).across, dims.height)
+        : null;
+      mesh = dock ?? MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, dims, this.scene);
+      if (!dock) mesh.material = this.buildingMaterial();
+      mesh.metadata = { width: dims.width, depth: dims.depth };
       // Без этого здание не находится выбором (pick), и перетаскивание не начинается.
       mesh.isPickable = true;
       this.shadows.addShadowCaster(mesh);
@@ -1164,7 +1172,16 @@ export class PreviewScene {
       z += c.j + 0.5 - half;
     }
     const dims = meshDims(kind);
-    mesh.position.set(x / cells.length, this.plateau + dims.height / 2, z / cells.length);
+    // Водное здание стоит на дне под своим центром: основание уходит в воду,
+    // а не висит на уровне плато над ней.
+    // Высота берём в центре здания: для одной клетки это сама клетка, для больших — среднее.
+    let ground = this.plateau;
+    if (defOf(kind)?.needsWater) {
+      let sum = 0;
+      for (const c of cells) sum += groundHeightAt(c.i, c.j, this.size, this.plateau, this.island);
+      ground = sum / cells.length;
+    }
+    mesh.position.set(x / cells.length, ground + dims.height / 2, z / cells.length);
     mesh.rotation.y = rot % 2 === 1 ? Math.PI / 2 : 0;
   }
 

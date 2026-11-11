@@ -202,3 +202,23 @@ export function cellHeight(size: number, plateau: number): number {
   void size;
   return plateau;
 }
+
+/**
+ * Высота земли (дна или берега) под центром клетки (i, j). Суша — плато, у кромки
+ * профиль уходит вниз; ниже уровня воды (0) — дно моря. Водное здание ставится
+ * на это дно, поэтому причал стоит на воде, а не висит над ней.
+ */
+export function groundHeightAt(
+  i: number,
+  j: number,
+  size: number,
+  plateau: number,
+  island: IslandSpec,
+): number {
+  const half = size / 2;
+  const cx = i + 0.5 - half;
+  const cz = j + 0.5 - half;
+  const theta = Math.atan2(cz, cx);
+  const f = Math.hypot(cx, cz) / (islandRadius(island, theta) * half);
+  return profileHeight(f, plateau);
+}
