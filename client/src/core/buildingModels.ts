@@ -33,14 +33,27 @@ class BuildCtx {
     readonly height: number,
   ) {}
 
-  /** Коробка: size [x, y, z], позиция — центр по x/z и нижняя точка по y. */
+  /** Коробка: size [x, y, z], at — нижний угол (x, z) и нижняя точка по y. */
   box(size: [number, number, number], at: [number, number, number], color: string): Mesh {
     const m = MeshBuilder.CreateBox(
       `${this.name}_b${this.parts.length}`,
       { width: size[0], height: size[1], depth: size[2] },
       this.scene,
     );
-    m.position.set(at[0], at[1] + size[1] / 2, at[2]);
+    // Угол, а не центр: модели задают положение частей от угла футпринта.
+    m.position.set(at[0] + size[0] / 2, at[1] + size[1] / 2, at[2] + size[2] / 2);
+    this.parts.push({ mesh: m, color });
+    return m;
+  }
+
+  /** Коробка, заданная центром (x, y, z). */
+  boxC(size: [number, number, number], center: [number, number, number], color: string): Mesh {
+    const m = MeshBuilder.CreateBox(
+      `${this.name}_bc${this.parts.length}`,
+      { width: size[0], height: size[1], depth: size[2] },
+      this.scene,
+    );
+    m.position.set(center[0], center[1], center[2]);
     this.parts.push({ mesh: m, color });
     return m;
   }
@@ -137,13 +150,25 @@ const lighthouse: Builder = (c) => {
 /** Верфь: навес на опорах над стапелем, красная крыша, стапельный кран. */
 const shipyard: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  c.box([a, 0.18, w], [-a / 2, 0, -w / 2], WOOD); // настил
-  for (const x of [-a * 0.42, 0, a * 0.42]) c.box([0.12, 0.6, w * 0.8], [x, -0.6, -w * 0.4], WOOD_DARK);
-  for (const x of [-a * 0.45, a * 0.45]) c.box([0.14, h * 0.9, 0.14], [x, 0.18, -w * 0.45], WOOD_DARK);
-  c.box([a + 0.3, 0.14, w + 0.2], [-0.15, h * 0.9, -w * 0.45], ROOF_RED);
-  c.box([a + 0.3, 0.06, w + 0.26], [-0.15, h * 0.9 + 0.1, -w * 0.45], CREAM);
-  c.box([0.14, h * 1.1, 0.14], [a * 0.4, 0.18, w * 0.25], METAL);
-  c.box([1.0, 0.12, 0.12], [a * 0.4 + 0.45, h * 1.1, w * 0.25], METAL);
+  const deckY = h - 0.14;
+  const deckH = 0.18;
+  const dw = w - 0.2;
+  const dl = a - 0.2;
+  c.boxC([dl, deckH, dw], [0, deckY - deckH / 2, 0], WOOD);
+  for (let k = -1; k <= 1; k++) c.boxC([dl, 0.02, 0.05], [0, deckY + 0.011, (k * dw) / 3], WOOD_DARK);
+  for (const x of [-dl / 2 + 0.2, -dl / 4, dl / 4, dl / 2 - 0.2]) {
+    for (const z of [-dw / 2 + 0.15, dw / 2 - 0.15]) c.boxC([0.16, 2.6, 0.16], [x, deckY - 1.3 - deckH / 2, z], WOOD_DARK);
+  }
+  const postH = 1.6;
+  for (const x of [-dl / 2 + 0.25, dl / 2 - 0.25]) {
+    c.boxC([0.16, postH, 0.16], [x, deckY + postH / 2, -dw / 2 + 0.2], WOOD_DARK);
+    c.boxC([0.16, postH, 0.16], [x, deckY + postH / 2, dw / 2 - 0.2], WOOD_DARK);
+  }
+  const roofY = deckY + postH + 0.12;
+  c.boxC([dl + 0.2, 0.16, dw + 0.1], [0, roofY, 0], ROOF_RED);
+  c.boxC([dl + 0.2, 0.06, dw + 0.16], [0, roofY + 0.1, 0], CREAM);
+  c.boxC([0.14, 1.6, 0.14], [dl / 2 - 0.1, deckY + 0.8, 0], METAL);
+  c.boxC([1.0, 0.12, 0.12], [dl / 2 + 0.35, deckY + 1.6, 0], METAL);
 };
 
 /** Таверна: деревянный дом с синей крышей, вывеской и бочками. */
@@ -159,16 +184,20 @@ const tavern: Builder = (c) => {
 
 /** Порт: настил на сваях, пирс в море, кнехты и фонарь. */
 const port: Builder = (c) => {
-  const { along: a, across: w } = c;
-  const deck = -0.14;
-  c.box([a - 0.2, 0.18, w - 0.2], [-(a - 0.2) / 2, deck, -(w - 0.2) / 2], WOOD);
-  for (const x of [-a / 2 + 0.25, a / 2 - 0.25]) {
-    for (const z of [-w / 2 + 0.2, w / 2 - 0.2]) c.box([0.16, 2.6, 0.16], [x, -2.6, z], WOOD_DARK);
+  const { along: a, across: w, height: h } = c;
+  const deckY = h - 0.14;
+  const deckH = 0.18;
+  const dw = w - 0.2;
+  const dl = a - 0.2;
+  c.boxC([dl, deckH, dw], [0, deckY - deckH / 2, 0], WOOD);
+  for (let k = -1; k <= 1; k++) c.boxC([dl, 0.02, 0.05], [0, deckY + 0.011, (k * dw) / 3], WOOD_DARK);
+  for (const x of [-dl / 2 + 0.2, dl / 2 - 0.2, -dl / 4, dl / 4]) {
+    for (const z of [-dw / 2 + 0.15, dw / 2 - 0.15]) c.boxC([0.16, 2.6, 0.16], [x, deckY - 1.3 - deckH / 2, z], WOOD_DARK);
   }
-  c.box([0.9, 0.16, Math.min(w - 0.2, 0.9)], [a / 2 + 0.4, deck, -0.45], WOOD);
-  c.cylinder(0.12, 0.3, [a / 2 - 0.25, deck + 0.18, 0.4], METAL, 10);
-  c.cylinder(0.08, 0.9, [-a / 2 + 0.3, deck + 0.18, -w / 2 + 0.3], WOOD_DARK, 8);
-  c.sphere(0.22, [-a / 2 + 0.3, deck + 1.15, -w / 2 + 0.3], GLOW);
+  c.boxC([0.9, deckH, Math.min(dw, 0.9)], [dl / 2 + 0.45 - 0.05, deckY - deckH / 2 - 0.02, 0], WOOD);
+  for (const z of [-dw / 3, dw / 3]) c.boxC([0.22, 0.22, 0.22], [dl / 2 - 0.25, deckY + 0.11, z], STONE);
+  c.boxC([0.1, 0.9, 0.1], [-dl / 2 + 0.3, deckY + 0.45, -dw / 2 + 0.3], WOOD_DARK);
+  c.sphere(0.22, [-dl / 2 + 0.3, deckY + 0.95, -dw / 2 + 0.3], GLOW);
 };
 
 /** Адмиралтейство: здание с колоннами, флагом и красной крышей. */
@@ -309,6 +338,13 @@ export function buildBuildingModel(
   if (!root) return null;
   root.name = name;
   root.isPickable = true;
+  const bb = root.getBoundingInfo().boundingBox;
+  const cx = (bb.minimum.x + bb.maximum.x) / 2;
+  const cz = (bb.minimum.z + bb.maximum.z) / 2;
+  root.position.set(-cx, 0, -cz);
+  root.bakeCurrentTransformIntoVertices();
+  root.position.set(0, 0, 0);
+  root.refreshBoundingInfo();
   return root;
 }
 

@@ -1059,7 +1059,7 @@ export class PreviewScene {
       );
       mesh = model ?? MeshBuilder.CreateBox(`${BUILDING_PREFIX}${id}`, dims, this.scene);
       if (!model) mesh.material = this.buildingMaterial();
-      mesh.metadata = { width: dims.width, depth: dims.depth };
+      mesh.metadata = { width: dims.width, depth: dims.depth, model: model !== null };
       // Без этого здание не находится выбором (pick), и перетаскивание не начинается.
       mesh.isPickable = true;
       this.shadows.addShadowCaster(mesh);
@@ -1187,7 +1187,9 @@ export class PreviewScene {
       for (const c of cells) sum += groundHeightAt(c.i, c.j, this.size, this.plateau, this.island);
       ground = sum / cells.length;
     }
-    mesh.position.set(x / cells.length, ground + dims.height / 2, z / cells.length);
+    // Модель строит низ в y=0, коробка — центр в нуле: поднимаем коробку на половину высоты.
+    const lift = (mesh.metadata as { model?: boolean } | null)?.model ? 0 : dims.height / 2;
+    mesh.position.set(x / cells.length, ground + lift, z / cells.length);
     mesh.rotation.y = rot % 2 === 1 ? Math.PI / 2 : 0;
   }
 
