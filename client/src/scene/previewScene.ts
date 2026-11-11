@@ -1070,8 +1070,15 @@ export class PreviewScene {
 
     // Строящееся видно сразу: полупрозрачный корпус и жёлтые леса.
     if (this.underConstruction.has(id)) {
-      this.scaffoldMat ??= this.makeScaffoldMat();
-      if (mesh.material !== this.scaffoldMat) mesh.material = this.scaffoldMat;
+      // Первая постройка (уровень 0) — полупрозрачный корпус под лесами.
+      // Улучшаемое здание остаётся цветным: оно уже стоит и работает.
+      const level = this.buildingLevels.get(id) ?? 0;
+      if (level === 0) {
+        this.scaffoldMat ??= this.makeScaffoldMat();
+        if (mesh.material !== this.scaffoldMat) mesh.material = this.scaffoldMat;
+      } else {
+        mesh.material = this.restoreMaterial(mesh);
+      }
       this.ensureScaffold(id);
     } else {
       this.clearScaffold(id);
