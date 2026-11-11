@@ -83,6 +83,8 @@ export class PreviewScene {
   private buildableCache: Set<string> | null = null;
   /** Здания, которые сейчас строятся: полупрозрачный корпус и леса. */
   private readonly underConstruction = new Set<string>();
+  /** Уровень здания: нужен, чтобы отличать первую постройку (не стреляет) от улучшения. */
+  private readonly buildingLevels = new Map<string, number>();
   /** Каркасные рёбра строящегося здания. */
   private readonly scaffolds = new Map<string, Mesh>();
   /** Общий материал строящегося корпуса. */
@@ -117,13 +119,22 @@ export class PreviewScene {
 
   private battleTick: unknown = null;
 
+  /** Здание сейчас не стреляет: только первая постройка, а не улучшение. */
+  private buildingNotShooting(id: string): boolean {
+    if (!this.underConstruction.has(id)) return false;
+    const level = this.buildingLevels.get(id) ?? 0;
+    return level === 0;
+  }
+
   private refreshBattle() {
     this.clearBattle();
     if (!this.battleOn || this.battleFocus === null) return;
     for (const [id, mesh] of this.buildingMeshes) {
       const kind = this.buildingKinds.get(id);
       const range = kind ? DEFENSE_RANGE[kind] : undefined;
-      if (!kind || !range || this.underConstruction.has(id)) continue;
+      // Круг не рисуем только для первой постройки (уровень 0). Улучшаемое здание
+      // продолжает стрелять по старому уровню, поэтому круг у него есть.
+      if (!kind || !range || this.buildingNotShooting(id)) continue;
       if (this.battleFocus !== id) continue;
       // Круг — отдельный меш в мировых координатах (не дочерний), поэтому не
       // обрезается плато при углах камеры и едет в обновлении кадра.
@@ -833,7 +844,8 @@ export class PreviewScene {
   }
 
   /** Здание строится или готово: вид меняется без перезагрузки. */
-  setBuildingState(id: string, building: boolean) {
+  setBuildingState(id: string, building: boolean, level?: number) {
+    if (level !== undefined) this.buildingLevels.set(id, level);
     if (building) this.underConstruction.add(id);
     else this.underConstruction.delete(id);
     this.syncBuilding(id);
@@ -1328,6 +1340,7 @@ export class PreviewScene {
       }
       const kind = (b.kind as BuildingKind) ?? "townhall";
       // Строящееся здание получает метку с оставшимся временем.
+      this.buildingLevels.set(b.id, b.level ?? 0);
       if (b.status === "building") this.underConstruction.add(b.id);
       this.buildingKinds.set(b.id, kind);
       this.layout.adopt(b.id, { i: b.anchorI, j: b.anchorJ }, b.rot as Rotation, shapeOf(kind));
@@ -1365,7 +1378,8 @@ export class PreviewScene {
     if (!s || !s.anchor || s.id === null) return null;
     const anchor = s.anchor;
     const rot = s.rot;
-    if (!this.layout.move(id, anchor, rot, this.size, this.island)) return null;
+    const needsWater = defOf(s.kind)?.needsWater ?? false;
+    if (!this.layout.move(id, anchor, rot, this.size, this.island, { needsWater })) return null;
     this.session = null;
     this.syncBuilding(id);
     this.ghost?.setEnabled(false);

@@ -36,6 +36,7 @@ for (const spec of ISLANDS) {
   check(`${spec.id}: GLSL term counts`, sinCount === spec.waves.length && expCount === spec.bays.length, `sin=${sinCount} exp=${expCount}`);
 
   const n = buildableCells(40, spec).length;
-  check(`${spec.id}: buildable cells 450-470`, n >= 450 && n <= 470, `n=${n}`);
+  // Сетка острова увеличена на один ряд (BUILD_MARGIN): 480–540 клеток на острове.
+  check(`${spec.id}: buildable cells 480-540`, n >= 480 && n <= 540, `n=${n}`);
 }
 

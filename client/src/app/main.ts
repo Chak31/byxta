@@ -1859,7 +1859,7 @@ function showIsland(islandId: string): void {
       setError("");
       // Улучшение тоже показываем на сцене: леса и таймер, как при новой постройке.
       if (updated.status === "building") {
-        scene.setBuildingState(updated.id, true);
+        scene.setBuildingState(updated.id, true, updated.level);
         if (updated.finishesAt) {
           // Улучшение идёт с текущего уровня: длительность — время следующего.
           scene.setBuildLabel(

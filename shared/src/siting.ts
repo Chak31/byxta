@@ -9,6 +9,7 @@ import { footprintCells, type Rotation } from "./placement";
 import {
   isCellBuildable,
   isCellForWaterBuilding,
+  isSandCell,
   waterDepth,
   type IslandSpec,
 } from "./island";
@@ -24,6 +25,7 @@ export type SitingProblem =
   | "out_of_bounds"
   | "not_buildable"
   | "needs_water"
+  | "needs_sand"
   | "too_deep"
   | "occupied"
   | null;
@@ -94,11 +96,21 @@ export function sitingProblem(args: {
   // Водное здание: половина клеток должна стоять в воде, остальные — на берегу.
   // Глубже мелководья не пускаем: там уже открытое море.
   let wet = 0;
+  // Край здания должен упираться в песок: хотя бы одна клетка суши рядом с причалом.
+  let touchesSand = false;
+  const own = new Set(cells.map((c) => `${c.i},${c.j}`));
   for (const c of cells) {
     if (!isCellForWaterBuilding(c.i, c.j, size, spec)) return "too_deep";
     if (waterDepth(c.i, c.j, size, spec) > 0) wet += 1;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const ni = c.i + di;
+      const nj = c.j + dj;
+      if (own.has(`${ni},${nj}`)) continue;
+      if (ni >= 0 && nj >= 0 && ni < size && nj < size && isSandCell(ni, nj, size, spec)) touchesSand = true;
+    }
   }
   if (wet * 2 < cells.length) return "needs_water";
+  if (!touchesSand) return "needs_sand";
   return null;
 }
 
@@ -109,4 +121,5 @@ export const SITING_TEXT: Record<Exclude<SitingProblem, null>, string> = {
   not_buildable: "Здесь нельзя строить: вода или склон",
   needs_water: "Порту нужно стоять наполовину в воде: придвиньте к берегу",
   too_deep: "Здесь слишком глубоко: ставьте у самой кромки берега",
+  needs_sand: "Причал должен касаться песка: сдвиньте к берегу",
 };

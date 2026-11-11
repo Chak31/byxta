@@ -1,12 +1,12 @@
 export const PLATEAU_F = 0.8;
-const BUILD_MARGIN = 0.015;
+const BUILD_MARGIN = -0.02;
 
 /**
  * Ширина полосы мелководья за берегом, в клетках. Водные здания (порт, верфь)
  * ставятся тут: часть клеток на суше, часть в воде. Запас на будущее — если
  * появятся большие причалы, полосу можно расширить одной правкой.
  */
-export const SHALLOW_BAND = 4;
+export const SHALLOW_BAND = 5;
 
 export interface IslandSpec {
   id: string;
@@ -172,6 +172,15 @@ export function isCellForWaterBuilding(i: number, j: number, size: number, spec:
   if (isCellBuildable(i, j, size, spec)) return true;
   const d = waterDepth(i, j, size, spec);
   return d > 0 && d <= SHALLOW_BAND;
+}
+
+/**
+ * Песок — полоса пляжа: клетка вне суши, но ещё не в воде (глубина <= 0). Здесь
+ * заканчивается остров и начинается вода; причал должен касаться именно её.
+ */
+export function isSandCell(i: number, j: number, size: number, spec: IslandSpec): boolean {
+  if (isCellBuildable(i, j, size, spec)) return false;
+  return waterDepth(i, j, size, spec) <= 0;
 }
 
 export function isCellBuildable(i: number, j: number, size: number, spec: IslandSpec): boolean {
