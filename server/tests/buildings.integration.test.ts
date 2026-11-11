@@ -228,13 +228,13 @@ describe("без ратуши", () => {
     expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
   });
 
-  it("каталог без ратуши: открыта только ратуша", async () => {
+  it("каталог без ратуши: открыта ратуша и декор", async () => {
     const p = await player();
     const body = (await call("GET", "/me/buildings/catalog", p.token)).json() as {
       items: Array<{ kind: string; unlocked: boolean }>;
     };
     const open = body.items.filter((i) => i.unlocked).map((i) => i.kind);
-    expect(open).toEqual(["townhall"]);
+    expect(open).toEqual(["townhall", "decor_palm", "decor_statue", "decor_fountain", "decor_lamp"]);
   });
 });
 
@@ -566,7 +566,7 @@ describe("порядок открытия: сначала ратуша", () => {
       items: Array<{ kind: string; unlocked: boolean }>;
     };
     const open = body.items.filter((i) => i.unlocked).map((i) => i.kind);
-    expect(open).toEqual(["townhall"]);
+    expect(open).toEqual(["townhall", "decor_palm", "decor_statue", "decor_fountain", "decor_lamp"]);
   });
 
   it("после удаления всех зданий ратушу снова можно поставить", async () => {

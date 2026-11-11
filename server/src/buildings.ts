@@ -259,7 +259,8 @@ async function placeDecor(
           removable: d.removable,
           built: counts.get(kind) ?? 0,
           limit: Number.isFinite(limit) ? limit : null,
-          unlocked: isDecorKind(kind) ? false : isGated(kind, townhall),
+          // Декор не зависит от ратуши: покупается в магазине и ставится сразу.
+          unlocked: isDecorKind(kind) ? true : isGated(kind, townhall),
           cost: costFor(kind, 1),
           seconds: buildSeconds(kind, 1),
         };

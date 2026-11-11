@@ -962,7 +962,8 @@ function showIsland(islandId: string): void {
         built,
         limit: Number.isFinite(limit) ? limit : null,
         // Декор не строится, а покупается: в каталоге строительства его нет.
-        unlocked: d.category === "decor" ? false : isOpenFor(kind),
+        // Декор не зависит от ратуши: покупается в магазине и ставится сразу.
+        unlocked: d.category === "decor" ? true : isOpenFor(kind),
         unlockAt: d.unlockAt,
         needsWater: d.needsWater,
       };
