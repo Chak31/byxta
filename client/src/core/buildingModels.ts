@@ -866,12 +866,6 @@ export function buildBuildingModel(
   if (!builder) return null;
   const ctx = new BuildCtx(scene, name, along, across, height);
   builder(ctx);
-  // Слой мелких деталей: черепица, рамы, ящики. Сливается в тот же меш.
-  for (const m of buildDetailParts(scene, name, kind, along, across, height)) {
-    const mat = m.material;
-    const color = mat && "diffuseColor" in mat ? (mat as { diffuseColor: Color3 }).diffuseColor.toHexString() : "#C9B79C";
-    ctx.parts.push({ mesh: m, color, glow: false });
-  }
 
   // Части группируем по цвету: материалов меньше, и сливаем всё в один меш.
   const byColor = new Map<string, { meshes: Mesh[]; glow: boolean }>();
@@ -895,6 +889,11 @@ export function buildBuildingModel(
   if (!root) return null;
   root.name = name;
   root.isPickable = true;
+  // Слой деталей (thin instances) не сливается: его меши вешаются дочерними к корню,
+  // так тысячи копий остаются одним вызовом отрисовки на тип детали.
+  for (const m of buildDetailParts(scene, name, kind, along, across, height)) {
+    m.parent = root;
+  }
   // Центрируем по X/Z: низ модели остаётся на y = 0.
   const bb = root.getBoundingInfo().boundingBox;
   const cx = (bb.minimum.x + bb.maximum.x) / 2;
