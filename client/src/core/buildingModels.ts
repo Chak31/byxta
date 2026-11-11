@@ -6,22 +6,23 @@ import type { Scene } from "@babylonjs/core/scene.js";
 import type { BuildingKind } from "@buhta/shared/buildingKinds";
 
 /**
- * Процедурные 3D-модели зданий. Каждая модель собирается из простых мешей
- * Babylon и объединяется в ОДИН меш с геометрией, поэтому выбор (pick), тени,
- * подсветка и каркас стройки работают так же, как у обычного блока.
+ * Процедурные 3D-модели зданий. Каждая модель собирается из простых мешей Babylon
+ * и сливается в ОДИН меш с геометрией: выбор (pick), тени и каркас стройки работают
+ * как у обычного блока.
  *
- * Система координат модели: центр футпринта в начале (x, z), низ модели — y = 0.
- * Размер задаётся footprint (along — по X, across — по Z) и высотой здания.
- * Сам меш потом ставится placeMesh (центр по X/Z и высота основания).
+ * Система координат: центр футпринта в (0, 0), низ модели — y = 0. Водные здания
+ * (порт, верфь) могут уходить свами ниже нуля — там вода.
+ * Размер задаётся футпринтом (along — по X, across — по Z) и высотой здания.
  */
 
 interface Part {
   mesh: Mesh;
-  /** Материал, чтобы объединённый меш сохранил цвета частей. */
   color: string;
+  /** Светится: окна, фонари, огни. */
+  glow?: boolean;
 }
 
-type Builder = (ctx: BuildCtx) => void;
+type Builder = (c: BuildCtx) => void;
 
 class BuildCtx {
   readonly parts: Part[] = [];
@@ -33,256 +34,644 @@ class BuildCtx {
     readonly height: number,
   ) {}
 
-  /** Коробка: size [x, y, z], at — нижний угол (x, z) и нижняя точка по y. */
-  box(size: [number, number, number], at: [number, number, number], color: string): Mesh {
+  /** Коробка по центру: size [x, y, z], center [x, y, z]. */
+  boxC(size: [number, number, number], center: [number, number, number], color: string, glow = false): void {
     const m = MeshBuilder.CreateBox(
-      `${this.name}_b${this.parts.length}`,
-      { width: size[0], height: size[1], depth: size[2] },
-      this.scene,
-    );
-    // Угол, а не центр: модели задают положение частей от угла футпринта.
-    m.position.set(at[0] + size[0] / 2, at[1] + size[1] / 2, at[2] + size[2] / 2);
-    this.parts.push({ mesh: m, color });
-    return m;
-  }
-
-  /** Коробка, заданная центром (x, y, z). */
-  boxC(size: [number, number, number], center: [number, number, number], color: string): Mesh {
-    const m = MeshBuilder.CreateBox(
-      `${this.name}_bc${this.parts.length}`,
+      `${this.name}_p${this.parts.length}`,
       { width: size[0], height: size[1], depth: size[2] },
       this.scene,
     );
     m.position.set(center[0], center[1], center[2]);
-    this.parts.push({ mesh: m, color });
-    return m;
+    this.parts.push({ mesh: m, color, glow });
   }
 
-  /** Цилиндр вертикальный: radius, height, низ в at.y. */
-  cylinder(radius: number, h: number, at: [number, number, number], color: string, tess = 12): Mesh {
+  /** Коробка от нижней точки: center по X/Z, y — низ. */
+  boxB(size: [number, number, number], at: [number, number, number], color: string, glow = false): void {
+    this.boxC(size, [at[0], at[1] + size[1] / 2, at[2]], color, glow);
+  }
+
+  /** Вертикальный цилиндр, низ в at.y. */
+  cyl(r: number, h: number, at: [number, number, number], color: string, tess = 12, rotY = 0): void {
     const m = MeshBuilder.CreateCylinder(
-      `${this.name}_c${this.parts.length}`,
-      { diameter: radius * 2, height: h, tessellation: tess },
+      `${this.name}_p${this.parts.length}`,
+      { diameter: r * 2, height: h, tessellation: tess },
+      this.scene,
+    );
+    m.position.set(at[0], at[1] + h / 2, at[2]);
+    m.rotation.y = rotY;
+    this.parts.push({ mesh: m, color });
+  }
+
+  /** Усечённый конус (башня маяка, ствол мортиры), низ в at.y. */
+  cylT(rTop: number, rBottom: number, h: number, at: [number, number, number], color: string, tess = 14): void {
+    const m = MeshBuilder.CreateCylinder(
+      `${this.name}_p${this.parts.length}`,
+      { diameterTop: rTop * 2, diameterBottom: rBottom * 2, height: h, tessellation: tess },
       this.scene,
     );
     m.position.set(at[0], at[1] + h / 2, at[2]);
     this.parts.push({ mesh: m, color });
-    return m;
   }
 
-  /** Сфера (огонь, купол, шар). */
-  sphere(d: number, at: [number, number, number], color: string): Mesh {
-    const m = MeshBuilder.CreateSphere(`${this.name}_s${this.parts.length}`, { diameter: d, segments: 10 }, this.scene);
+  /** Сфера. */
+  sph(d: number, at: [number, number, number], color: string, glow = false): void {
+    const m = MeshBuilder.CreateSphere(`${this.name}_p${this.parts.length}`, { diameter: d, segments: 8 }, this.scene);
     m.position.set(at[0], at[1], at[2]);
-    this.parts.push({ mesh: m, color });
-    return m;
+    this.parts.push({ mesh: m, color, glow });
   }
 
-  /** Конус/пирамида крыши: diameter основания, height. */
-  cone(diameter: number, h: number, at: [number, number, number], color: string, tess = 4): Mesh {
+  /** Конус/пирамида, низ в at.y. */
+  cone(d: number, h: number, at: [number, number, number], color: string, tess = 4, rotY = 0): void {
     const m = MeshBuilder.CreateCylinder(
-      `${this.name}_k${this.parts.length}`,
-      { diameterTop: 0, diameterBottom: diameter, height: h, tessellation: tess },
+      `${this.name}_p${this.parts.length}`,
+      { diameterTop: 0, diameterBottom: d, height: h, tessellation: tess },
       this.scene,
     );
     m.position.set(at[0], at[1] + h / 2, at[2]);
+    m.rotation.y = rotY;
     this.parts.push({ mesh: m, color });
-    return m;
   }
-}
 
-function materialFor(scene: Scene, name: string, hex: string): StandardMaterial {
-  const m = new StandardMaterial(name, scene);
-  m.diffuseColor = Color3.FromHexString(hex);
-  m.specularColor = Color3.Black();
-  return m;
+  /**
+   * Зубцы по периметру прямоугольника (стены, башни). Ставятся с шагом step,
+   * по X/Z краям в плоскости z = ±d/2 и x = ±w/2.
+   */
+  merlons(w: number, d: number, y: number, color: string, size = 0.16, step = 0.34): void {
+    const nx = Math.max(2, Math.round(w / step));
+    for (let k = 0; k < nx; k++) {
+      const x = -w / 2 + (k + 0.5) * (w / nx);
+      if (k % 2 === 1) continue;
+      this.boxB([size, size * 1.5, size], [x, y, -d / 2 + size / 2], color);
+      this.boxB([size, size * 1.5, size], [x, y, d / 2 - size / 2], color);
+    }
+    const nz = Math.max(2, Math.round(d / step));
+    for (let k = 1; k < nz - 1; k++) {
+      if (k % 2 === 1) continue;
+      const z = -d / 2 + (k + 0.5) * (d / nz);
+      this.boxB([size, size * 1.5, size], [-w / 2 + size / 2, y, z], color);
+      this.boxB([size, size * 1.5, size], [w / 2 - size / 2, y, z], color);
+    }
+  }
+
+  /** Ряд окон по стене z = ±face: рамка + светящееся стекло. */
+  windows(count: number, y: number, face: number, width: number, s: number, lit = true): void {
+    for (let k = 0; k < count; k++) {
+      const x = -width / 2 + ((k + 0.5) * width) / count;
+      this.boxB([s * 2.1, s * 2.7, 0.06], [x, y, face], STONE_DARK);
+      this.boxB([s * 1.6, s * 2.1, 0.04], [x, y + s * 0.3, face + (face > 0 ? 0.03 : -0.03)], GLOW, lit);
+      this.boxB([s * 2.5, s * 0.25, 0.16], [x, y - s * 0.2, face + (face > 0 ? 0.06 : -0.06)], STONE_LIGHT);
+    }
+  }
+
+  /** Бочка: корпус и два обруча. */
+  barrel(r: number, h: number, at: [number, number, number]): void {
+    this.cyl(r, h, at, WOOD, 10);
+    this.cyl(r * 1.06, h * 0.12, [at[0], at[1] + h * 0.2, at[2]], METAL, 10);
+    this.cyl(r * 1.06, h * 0.12, [at[0], at[1] + h * 0.7, at[2]], METAL, 10);
+  }
+
+  /** Ящик с крышкой и рёбрами. */
+  crate(s: number, at: [number, number, number]): void {
+    this.boxB([s, s, s], at, WOOD_LIGHT);
+    this.boxB([s * 1.02, s * 0.1, s * 1.02], [at[0], at[1] + s * 0.92, at[2]], WOOD_DARK);
+    this.boxB([s * 0.1, s, s * 1.02], [at[0] + s * 0.32, at[1], at[2]], WOOD_DARK);
+  }
+
+  /** Флаг: древко и полотнище. */
+  flag(x: number, y: number, z: number, poleH: number): void {
+    this.cyl(0.035, poleH, [x, y, z], METAL_DARK, 6);
+    this.boxB([0.42, 0.24, 0.02], [x + 0.22, y + poleH - 0.3, z], FLAG);
+    this.boxB([0.42, 0.06, 0.022], [x + 0.22, y + poleH - 0.12, z], CREAM);
+  }
 }
 
 // ---- палитра ----
 const STONE = "#C9B79C";
 const STONE_DARK = "#8F8270";
+const STONE_LIGHT = "#DED3BD";
+const CREAM = "#EFE3C6";
+const PLASTER = "#E8DCC0";
 const WOOD = "#8A6A4A";
+const WOOD_LIGHT = "#A98559";
 const WOOD_DARK = "#5E4630";
 const ROOF_RED = "#C25B4A";
+const ROOF_RED_DARK = "#9C4536";
 const ROOF_BLUE = "#3E6E8E";
+const ROOF_BLUE_DARK = "#2F556E";
 const METAL = "#7D8B93";
+const METAL_DARK = "#4F5A61";
 const LEAF = "#3F7A3A";
-const CREAM = "#EFE3C6";
+const LEAF_DARK = "#2E5E2A";
 const GLOW = "#FFD98A";
+const WATER = "#8FD3E8";
+const FLAG = "#C0392B";
+const GOLD = "#D9A441";
+
+/** Двускатная крыша: два ската и конёк. */
+function gableRoof(
+  c: BuildCtx,
+  w: number,
+  d: number,
+  y: number,
+  rise: number,
+  color: string,
+  ridge: string,
+): void {
+  const slope = Math.atan2(rise, d / 2);
+  const len = Math.hypot(rise, d / 2);
+  for (const sign of [-1, 1]) {
+    const m = c.boxC([w, 0.09, len], [0, y + rise / 2, (sign * d) / 4], color);
+    void m;
+  }
+  // Скаты поднимаем поворотом: две половины крыши.
+  const parts = c.parts.slice(-2);
+  parts.forEach((p, i) => {
+    p.mesh.rotation.x = (i === 0 ? -1 : 1) * slope;
+    p.mesh.position.y = y + rise / 2;
+  });
+  c.boxB([w * 1.02, 0.1, 0.12], [0, y + rise, 0], ridge);
+}
 
 // ---- модели ----
 
-/** Ратуша: каменное здание с колоннами, центральным куполом и флагом. */
+/** Ратуша: каменный двухэтажный дом с рустованным цоколем, окнами, портиком и шпилем. */
 const townhall: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  c.box([a, h * 0.78, w], [-a / 2, 0, -w / 2], STONE);
-  c.box([a * 0.9, h * 0.08, w * 0.9], [-a * 0.45, h * 0.78, -w * 0.45], CREAM); // карниз
-  c.cone(a * 0.5, h * 0.4, [0, h * 0.8, 0], ROOF_RED, 10);
-  c.cylinder(0.08, 0.7, [0, h * 1.2, 0], METAL);
-  c.box([0.35, 0.22, 0.02], [0.18, h * 1.45, 0], "#C0392B");
-  for (const dx of [-0.35, 0.35]) {
-    c.cylinder(0.14, h * 0.6, [dx * a, 0, w / 2 - 0.1], CREAM, 10);
+  const baseY = 0.16;
+  const bodyH = h * 0.6;
+
+  c.boxB([a + 0.16, 0.16, w + 0.16], [0, 0, 0], STONE_DARK);
+  // Ступени к входу
+  for (let s = 0; s < 3; s++) {
+    c.boxB([1.1 - s * 0.16, 0.07, 0.16], [0, 0.05 * s, w / 2 + 0.1 + s * 0.1], STONE_LIGHT);
   }
+
+  c.boxB([a - 0.06, bodyH, w - 0.06], [0, baseY, 0], STONE);
+  // Угловые русты
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      c.boxB([0.2, bodyH, 0.2], [sx * (a / 2 - 0.16), baseY, sz * (w / 2 - 0.16)], STONE_LIGHT);
+    }
+  }
+  // Межэтажный пояс
+  c.boxB([a - 0.02, 0.1, w - 0.02], [0, baseY + bodyH * 0.52, 0], STONE_LIGHT);
+
+  // Окна первого и второго этажа
+  c.windows(3, baseY + bodyH * 0.26, w / 2 - 0.01, a * 0.62, 0.15);
+  c.windows(3, baseY + bodyH * 0.72, w / 2 - 0.01, a * 0.62, 0.15);
+  c.windows(2, baseY + bodyH * 0.26, -w / 2 + 0.01, a * 0.5, 0.15);
+
+  // Дверь с портиком
+  c.boxB([0.62, bodyH * 0.42, 0.08], [0, baseY, w / 2 - 0.02], WOOD_DARK);
+  c.boxB([0.86, 0.1, 0.2], [0, baseY + bodyH * 0.42, w / 2 + 0.06], STONE_LIGHT);
+  for (const sx of [-0.5, 0.5]) {
+    c.cyl(0.09, bodyH * 0.4, [sx * 0.9, baseY, w / 2 + 0.12], CREAM, 10);
+    c.boxB([0.22, 0.08, 0.22], [sx * 0.9, baseY + bodyH * 0.4, w / 2 + 0.12], STONE_LIGHT);
+  }
+
+  // Верхний этаж-надстройка
+  const upY = baseY + bodyH;
+  c.boxB([a - 0.5, h * 0.16, w - 0.5], [0, upY, 0], PLASTER);
+  c.windows(2, upY + h * 0.06, (w - 0.5) / 2 + 0.01, (a - 0.5) * 0.6, 0.11);
+  // Карниз
+  c.boxB([a + 0.1, 0.12, w + 0.1], [0, upY + h * 0.16, 0], CREAM);
+
+  // Крыша-пирамида с рёбрами
+  const roofY = upY + h * 0.28;
+  c.cone(Math.max(a, w) * 0.72, h * 0.22, [0, roofY, 0], ROOF_RED, 4, Math.PI / 4);
+  c.boxB([a * 0.5, 0.06, 0.06], [0, roofY + h * 0.2, 0], ROOF_RED_DARK);
+
+  // Купол-фонарь, шпиль и флаг
+  const spireY = roofY + h * 0.2;
+  c.cyl(0.16, h * 0.08, [0, spireY, 0], CREAM, 10);
+  c.cone(0.42, h * 0.1, [0, spireY + h * 0.08, 0], ROOF_BLUE, 8);
+  c.flag(0, spireY + h * 0.18, 0, 0.7);
 };
 
-/** Склад: деревянный сарай с двускатной крышей и грузовыми ящиками. */
+/** Склад: фахверковый амбар с двумя скатами, грузовым люком, бочками и ящиками. */
 const warehouse: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  c.box([a, h * 0.7, w], [-a / 2, 0, -w / 2], WOOD);
-  for (let k = 1; k < 4; k++) c.box([0.05, h * 0.7, w + 0.02], [-a / 2 + (a * k) / 4, 0, -w / 2], WOOD_DARK);
-  c.box([a + 0.2, 0.12, w * 0.55], [-a / 2 - 0.1, h * 0.7, -w * 0.5], ROOF_BLUE);
-  c.box([a + 0.2, 0.12, w * 0.55], [-a / 2 - 0.1, h * 0.7, w * 0.05], ROOF_BLUE);
-  c.box([0.45, 0.4, 0.45], [a * 0.25, 0, w / 2 + 0.2], WOOD_DARK);
-  c.box([0.4, 0.35, 0.4], [a * 0.27, 0.4, w / 2 + 0.2], "#A27B52");
+  const bodyH = h * 0.66;
+
+  c.boxB([a + 0.1, 0.1, w + 0.1], [0, 0, 0], STONE_DARK);
+  c.boxB([a, bodyH, w], [0, 0.1, 0], PLASTER);
+  // Фахверк: стойки и раскосы
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      c.boxB([0.12, bodyH, 0.12], [sx * (a / 2 - 0.06), 0.1, sz * (w / 2 - 0.06)], WOOD_DARK);
+    }
+  }
+  for (let k = 1; k < 3; k++) {
+    c.boxB([0.1, bodyH, 0.1], [-a / 2 + (a * k) / 3, 0.1, w / 2 - 0.06], WOOD_DARK);
+  }
+  c.boxB([a, 0.1, w], [0, 0.1 + bodyH * 0.5, 0], WOOD_DARK);
+
+  // Грузовой люк и балка с блоком
+  c.boxB([0.7, 0.6, 0.06], [0, bodyH * 0.55, w / 2 + 0.02], WOOD_DARK);
+  c.boxB([0.9, 0.08, 0.5], [0, bodyH * 0.92, w / 2 + 0.2], WOOD);
+  c.cyl(0.03, 0.5, [0, bodyH * 0.66, w / 2 + 0.4], METAL_DARK, 6);
+  c.sph(0.12, [0, bodyH * 0.64, w / 2 + 0.4], METAL);
+
+  // Двускатная крыша с черепичными рёбрами
+  const y = 0.1 + bodyH;
+  gableRoof(c, a + 0.3, w + 0.2, y, h * 0.3, ROOF_BLUE, ROOF_BLUE_DARK);
+  for (let k = -2; k <= 2; k++) {
+    c.boxB([a + 0.32, 0.05, 0.05], [0, y + h * 0.28, k * (w * 0.16)], ROOF_BLUE_DARK);
+  }
+
+  // Припасы у стены
+  c.crate(0.34, [-a / 2 + 0.28, 0.1, w / 2 + 0.24]);
+  c.crate(0.28, [-a / 2 + 0.66, 0.1, w / 2 + 0.2]);
+  c.barrel(0.15, 0.36, [a / 2 - 0.3, 0.1, w / 2 + 0.26]);
 };
 
-/** Маяк: белая башня с красными полосами и фонарём наверху. */
+/** Маяк: сужающаяся башня с красными полосами, балконом, фонарём и шпилем. */
 const lighthouse: Builder = (c) => {
   const h = c.height;
-  c.cylinder(0.42, h * 0.7, [0, 0, 0], "#F4F1EA", 14);
-  c.cylinder(0.4, h * 0.12, [0, h * 0.35, 0], ROOF_RED, 14);
-  c.cylinder(0.36, h * 0.3, [0, h * 0.7, 0], "#F4F1EA", 14);
-  c.cylinder(0.5, 0.2, [0, h * 1.0, 0], METAL, 14);
-  c.cylinder(0.22, 0.45, [0, h * 1.0 + 0.2, 0], GLOW, 12);
-  c.cone(0.7, 0.5, [0, h * 1.0 + 0.65, 0], ROOF_RED, 14);
-};
-
-/** Верфь: навес на опорах над стапелем, красная крыша, стапельный кран. */
-const shipyard: Builder = (c) => {
-  const { along: a, across: w, height: h } = c;
-  const deckY = h - 0.14;
-  const deckH = 0.18;
-  const dw = w - 0.2;
-  const dl = a - 0.2;
-  c.boxC([dl, deckH, dw], [0, deckY - deckH / 2, 0], WOOD);
-  for (let k = -1; k <= 1; k++) c.boxC([dl, 0.02, 0.05], [0, deckY + 0.011, (k * dw) / 3], WOOD_DARK);
-  for (const x of [-dl / 2 + 0.2, -dl / 4, dl / 4, dl / 2 - 0.2]) {
-    for (const z of [-dw / 2 + 0.15, dw / 2 - 0.15]) c.boxC([0.16, 2.6, 0.16], [x, deckY - 1.3 - deckH / 2, z], WOOD_DARK);
+  const baseH = h * 0.1;
+  c.cylT(0.46, 0.56, baseH, [0, 0, 0], STONE_DARK, 16);
+  c.cylT(0.3, 0.46, h * 0.55, [0, baseH, 0], "#F4F1EA", 16);
+  c.cylT(0.31, 0.32, h * 0.09, [0, baseH + h * 0.2, 0], ROOF_RED, 16);
+  c.cylT(0.29, 0.3, h * 0.09, [0, baseH + h * 0.4, 0], ROOF_RED, 16);
+  // Балкон с ограждением
+  const galY = baseH + h * 0.55;
+  c.cylT(0.44, 0.44, 0.1, [0, galY, 0], STONE_LIGHT, 16);
+  for (let k = 0; k < 10; k++) {
+    const ang = (k / 10) * Math.PI * 2;
+    c.cyl(0.02, 0.2, [Math.cos(ang) * 0.4, galY + 0.1, Math.sin(ang) * 0.4], METAL_DARK, 5);
   }
-  const postH = 1.6;
-  for (const x of [-dl / 2 + 0.25, dl / 2 - 0.25]) {
-    c.boxC([0.16, postH, 0.16], [x, deckY + postH / 2, -dw / 2 + 0.2], WOOD_DARK);
-    c.boxC([0.16, postH, 0.16], [x, deckY + postH / 2, dw / 2 - 0.2], WOOD_DARK);
+  c.cylT(0.44, 0.44, 0.04, [0, galY + 0.3, 0], METAL, 16);
+  // Фонарная комната
+  c.cylT(0.24, 0.26, h * 0.09, [0, galY + 0.1, 0], GLOW, 12);
+  for (let k = 0; k < 6; k++) {
+    const ang = (k / 6) * Math.PI * 2;
+    c.boxB([0.04, h * 0.09, 0.04], [Math.cos(ang) * 0.25, galY + 0.1, Math.sin(ang) * 0.25], METAL_DARK);
   }
-  const roofY = deckY + postH + 0.12;
-  c.boxC([dl + 0.2, 0.16, dw + 0.1], [0, roofY, 0], ROOF_RED);
-  c.boxC([dl + 0.2, 0.06, dw + 0.16], [0, roofY + 0.1, 0], CREAM);
-  c.boxC([0.14, 1.6, 0.14], [dl / 2 - 0.1, deckY + 0.8, 0], METAL);
-  c.boxC([1.0, 0.12, 0.12], [dl / 2 + 0.35, deckY + 1.6, 0], METAL);
+  c.cone(0.68, h * 0.1, [0, galY + 0.1 + h * 0.09, 0], ROOF_RED, 12);
+  c.sph(0.1, [0, galY + 0.28 + h * 0.09, 0], GOLD);
 };
 
-/** Таверна: деревянный дом с синей крышей, вывеской и бочками. */
-const tavern: Builder = (c) => {
-  const { along: a, across: w, height: h } = c;
-  c.box([a, h * 0.62, w], [-a / 2, 0, -w / 2], WOOD);
-  c.box([a + 0.2, h * 0.12, w + 0.2], [-a / 2 - 0.1, h * 0.62, -w / 2 - 0.1], ROOF_BLUE);
-  c.cone(Math.max(a, w) * 0.9, h * 0.35, [0, h * 0.74, 0], ROOF_BLUE, 4);
-  c.box([0.5, 0.5, 0.06], [a * 0.3, h * 0.3, w / 2 + 0.04], GLOW);
-  c.cylinder(0.22, 0.45, [-a * 0.35, 0, w / 2 + 0.3], WOOD_DARK, 10);
-  c.cylinder(0.22, 0.45, [-a * 0.15, 0, w / 2 + 0.3], WOOD_DARK, 10);
-};
-
-/** Порт: настил на сваях, пирс в море, кнехты и фонарь. */
+/** Порт: настил на сваях, пирс, кнехты, краны-укосины, грузы и фонарь. */
 const port: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  const deckY = h - 0.14;
-  const deckH = 0.18;
-  const dw = w - 0.2;
-  const dl = a - 0.2;
-  c.boxC([dl, deckH, dw], [0, deckY - deckH / 2, 0], WOOD);
-  for (let k = -1; k <= 1; k++) c.boxC([dl, 0.02, 0.05], [0, deckY + 0.011, (k * dw) / 3], WOOD_DARK);
-  for (const x of [-dl / 2 + 0.2, dl / 2 - 0.2, -dl / 4, dl / 4]) {
-    for (const z of [-dw / 2 + 0.15, dw / 2 - 0.15]) c.boxC([0.16, 2.6, 0.16], [x, deckY - 1.3 - deckH / 2, z], WOOD_DARK);
+  const deckY = h * 0.72;
+  const deckH = 0.16;
+  const dw = w - 0.12;
+  const dl = a - 0.12;
+
+  // Настил из досок
+  c.boxB([dl, deckH, dw], [0, deckY - deckH, 0], WOOD);
+  for (let k = -2; k <= 2; k++) {
+    c.boxB([dl, 0.03, 0.06], [0, deckY - deckH + 0.01, (k * dw) / 5.6], WOOD_DARK);
   }
-  c.boxC([0.9, deckH, Math.min(dw, 0.9)], [dl / 2 + 0.45 - 0.05, deckY - deckH / 2 - 0.02, 0], WOOD);
-  for (const z of [-dw / 3, dw / 3]) c.boxC([0.22, 0.22, 0.22], [dl / 2 - 0.25, deckY + 0.11, z], STONE);
-  c.boxC([0.1, 0.9, 0.1], [-dl / 2 + 0.3, deckY + 0.45, -dw / 2 + 0.3], WOOD_DARK);
-  c.sphere(0.22, [-dl / 2 + 0.3, deckY + 0.95, -dw / 2 + 0.3], GLOW);
+  // Сваи: уходят в воду
+  for (const x of [-dl / 2 + 0.16, -dl / 6, dl / 6, dl / 2 - 0.16]) {
+    for (const z of [-dw / 2 + 0.14, dw / 2 - 0.14]) {
+      c.boxB([0.14, 2.6, 0.14], [x, deckY - deckH - 2.4, z], WOOD_DARK);
+    }
+  }
+  // Пирс в море
+  c.boxB([0.9, deckH, Math.min(dw, 0.86)], [dl / 2 + 0.42, deckY - deckH, 0], WOOD);
+  for (const z of [-0.32, 0.32]) {
+    c.boxB([0.12, 2.0, 0.12], [dl / 2 + 0.82, deckY - deckH - 1.8, z], WOOD_DARK);
+  }
+  // Кнехты
+  for (const z of [-dw / 3, dw / 3]) {
+    c.cyl(0.07, 0.2, [dl / 2 - 0.22, deckY, z], STONE_LIGHT, 8);
+    c.cyl(0.1, 0.05, [dl / 2 - 0.22, deckY + 0.2, z], METAL_DARK, 8);
+  }
+  // Грузы на настиле
+  c.crate(0.26, [-dl / 2 + 0.3, deckY, -dw / 4]);
+  c.crate(0.2, [-dl / 2 + 0.62, deckY, -dw / 4 + 0.06]);
+  c.barrel(0.12, 0.28, [-dl / 2 + 0.3, deckY, dw / 4]);
+  // Кран-укосина с тросом
+  c.boxB([0.09, 0.85, 0.09], [dl / 2 - 0.5, deckY, -dw / 2 + 0.2], WOOD_DARK);
+  c.boxB([0.55, 0.07, 0.07], [dl / 2 - 0.24, deckY + 0.8, -dw / 2 + 0.2], WOOD_DARK);
+  c.cyl(0.015, 0.42, [dl / 2 - 0.02, deckY + 0.42, -dw / 2 + 0.2], METAL_DARK, 4);
+  // Фонарь
+  c.cyl(0.05, 0.6, [-dl / 2 + 0.18, deckY, dw / 2 - 0.18], METAL_DARK, 6);
+  c.boxB([0.16, 0.18, 0.16], [-dl / 2 + 0.18, deckY + 0.6, dw / 2 - 0.18], GLOW, true);
 };
 
-/** Адмиралтейство: здание с колоннами, флагом и красной крышей. */
+/** Верфь: стапель с рельсами, строящийся корпус, навес на опорах и кран. */
+const shipyard: Builder = (c) => {
+  const { along: a, across: w, height: h } = c;
+  const deckY = h * 0.62;
+  const deckH = 0.16;
+  const dw = w - 0.12;
+  const dl = a - 0.12;
+
+  c.boxB([dl, deckH, dw], [0, deckY - deckH, 0], WOOD);
+  for (let k = -2; k <= 2; k++) {
+    c.boxB([dl, 0.03, 0.06], [0, deckY - deckH + 0.01, (k * dw) / 5.6], WOOD_DARK);
+  }
+  for (const x of [-dl / 2 + 0.16, -dl / 6, dl / 6, dl / 2 - 0.16]) {
+    for (const z of [-dw / 2 + 0.14, dw / 2 - 0.14]) {
+      c.boxB([0.14, 2.4, 0.14], [x, deckY - deckH - 2.2, z], WOOD_DARK);
+    }
+  }
+  // Стапельные рельсы
+  for (const z of [-0.18, 0.18]) {
+    c.boxB([dl * 0.9, 0.05, 0.06], [0, deckY, z], METAL_DARK);
+  }
+  // Строящийся корпус: днище, борта, нос
+  c.boxB([1.0, 0.16, 0.42], [0.05, deckY + 0.05, 0], WOOD_LIGHT);
+  c.boxB([0.9, 0.14, 0.06], [0.05, deckY + 0.2, -0.2], WOOD);
+  c.boxB([0.9, 0.14, 0.06], [0.05, deckY + 0.2, 0.2], WOOD);
+  c.cone(0.34, 0.34, [0.62, deckY + 0.05, 0], WOOD_LIGHT, 8, Math.PI / 2);
+
+  // Навес: опоры и скатная крыша
+  const postH = h * 0.5;
+  for (const x of [-dl / 2 + 0.2, dl / 2 - 0.2]) {
+    for (const z of [-dw / 2 + 0.16, dw / 2 - 0.16]) {
+      c.boxB([0.14, postH, 0.14], [x, deckY, z], WOOD_DARK);
+    }
+  }
+  const roofY = deckY + postH;
+  gableRoof(c, dl + 0.24, dw + 0.16, roofY, h * 0.22, ROOF_RED, ROOF_RED_DARK);
+  // Стропила
+  for (let k = -2; k <= 2; k++) {
+    c.boxB([0.06, 0.06, dw + 0.1], [k * (dl / 5), roofY + 0.01, 0], WOOD_DARK);
+  }
+  // Кран: стойка, стрела, трос
+  c.boxB([0.12, h * 0.75, 0.12], [dl / 2 - 0.12, deckY, 0], METAL_DARK);
+  c.boxB([0.8, 0.1, 0.1], [dl / 2 + 0.24, deckY + h * 0.72, 0], METAL_DARK);
+  c.cyl(0.015, 0.5, [dl / 2 + 0.6, deckY + h * 0.24, 0], METAL_DARK, 4);
+  c.sph(0.1, [dl / 2 + 0.6, deckY + h * 0.22, 0], METAL);
+  c.barrel(0.12, 0.28, [-dl / 2 + 0.3, deckY, dw / 2 - 0.3]);
+};
+
+/** Таверна: фахверковый дом с черепичной крышей, трубой, вывеской и бочками. */
+const tavern: Builder = (c) => {
+  const { along: a, across: w, height: h } = c;
+  const bodyH = h * 0.58;
+
+  c.boxB([a + 0.08, 0.1, w + 0.08], [0, 0, 0], STONE_DARK);
+  c.boxB([a, bodyH, w], [0, 0.1, 0], PLASTER);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      c.boxB([0.12, bodyH, 0.12], [sx * (a / 2 - 0.06), 0.1, sz * (w / 2 - 0.06)], WOOD_DARK);
+    }
+  }
+  c.boxB([a, 0.09, w], [0, 0.1 + bodyH * 0.55, 0], WOOD_DARK);
+  // Дверь и тёплые окна
+  c.boxB([0.42, bodyH * 0.5, 0.07], [-a * 0.22, 0.1, w / 2 - 0.02], WOOD_DARK);
+  c.boxB([0.34, bodyH * 0.34, 0.05], [a * 0.2, 0.1 + bodyH * 0.16, w / 2 + 0.02], GLOW, true);
+  c.boxB([0.46, bodyH * 0.08, 0.16], [a * 0.2, 0.1 + bodyH * 0.5, w / 2 + 0.05], WOOD_DARK);
+  c.boxB([0.34, bodyH * 0.3, 0.05], [-a * 0.28, 0.1 + bodyH * 0.6, w / 2 + 0.02], GLOW, true);
+
+  // Крыша + черепица
+  const y = 0.1 + bodyH;
+  gableRoof(c, a + 0.26, w + 0.24, y, h * 0.32, ROOF_RED, ROOF_RED_DARK);
+  for (let k = -2; k <= 2; k++) {
+    c.boxB([a + 0.28, 0.04, 0.04], [0, y + h * 0.3, k * (w * 0.18)], ROOF_RED_DARK);
+  }
+  // Труба с дымником
+  c.boxB([0.22, h * 0.24, 0.22], [a * 0.3, y + h * 0.16, -w * 0.18], STONE_DARK);
+  c.boxB([0.28, 0.06, 0.28], [a * 0.3, y + h * 0.4, -w * 0.18], STONE_LIGHT);
+
+  // Вывеска на кронштейне
+  c.boxB([0.06, 0.06, 0.36], [a / 2 - 0.05, y - 0.02, w * 0.2], WOOD_DARK);
+  c.boxB([0.06, 0.28, 0.34], [a / 2 + 0.12, y - 0.34, w * 0.2], GOLD);
+  c.sph(0.06, [a / 2 + 0.12, y - 0.2, w * 0.2], GOLD);
+
+  // Бочки и лавка у входа
+  c.barrel(0.13, 0.3, [-a / 2 + 0.16, 0.1, w / 2 + 0.22]);
+  c.barrel(0.12, 0.26, [-a / 2 + 0.44, 0.1, w / 2 + 0.26]);
+  c.boxB([0.5, 0.06, 0.18], [0, 0.34, w / 2 + 0.24], WOOD);
+};
+
+/** Адмиралтейство: каменный корпус с портиком из колонн, фронтоном и флагом. */
 const admiralty: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  c.box([a, h * 0.7, w], [-a / 2, 0, -w / 2], STONE);
-  c.box([a + 0.2, 0.14, w + 0.2], [-a / 2 - 0.1, h * 0.7, -w / 2 - 0.1], ROOF_BLUE);
-  for (const x of [-a * 0.8, -a * 0.2]) c.cylinder(0.12, h * 0.6, [x, 0, w / 2 - 0.1], CREAM, 10);
-  c.cylinder(0.05, 1.0, [0, h * 0.84, -w * 0.5], METAL, 8);
-  c.box([0.4, 0.22, 0.02], [0.2, h * 1.2, -w * 0.5], "#C0392B");
+  const bodyH = h * 0.62;
+
+  c.boxB([a + 0.12, 0.14, w + 0.12], [0, 0, 0], STONE_DARK);
+  c.boxB([a - 0.06, bodyH, w - 0.06], [0, 0.14, 0], STONE);
+  c.boxB([a - 0.02, 0.09, w - 0.02], [0, 0.14 + bodyH * 0.55, 0], STONE_LIGHT);
+
+  // Портик: четыре колонны с базами и капителями
+  for (let k = 0; k < 4; k++) {
+    const x = -a * 0.36 + (k * a * 0.72) / 3;
+    c.cyl(0.075, bodyH * 0.8, [x, 0.14, w / 2 + 0.1], CREAM, 10);
+    c.boxB([0.18, 0.05, 0.18], [x, 0.14, w / 2 + 0.1], STONE_LIGHT);
+    c.boxB([0.19, 0.05, 0.19], [x, 0.14 + bodyH * 0.8, w / 2 + 0.1], STONE_LIGHT);
+  }
+  c.boxB([a * 0.9, 0.1, 0.24], [0, 0.14 + bodyH * 0.86, w / 2 + 0.08], CREAM);
+
+  // Фронтон
+  c.cone(a * 0.74, h * 0.14, [0, 0.14 + bodyH * 0.94, w / 2 - 0.02], CREAM, 4, Math.PI / 4);
+
+  // Окна
+  c.windows(3, 0.14 + bodyH * 0.72, -w / 2 + 0.01, a * 0.6, 0.13);
+  // Крыша
+  const y = 0.14 + bodyH;
+  gableRoof(c, a + 0.2, w + 0.16, y, h * 0.2, ROOF_BLUE, ROOF_BLUE_DARK);
+  // Флаг над фронтоном
+  c.flag(0, y + h * 0.22, -w * 0.3, 0.9);
 };
 
-/** Башня: каменный ствол, бойницы и смотровая площадка. */
+/** Башня: круглая каменная башня с бойницами, деревянным навесом и флагом. */
 const tower: Builder = (c) => {
   const h = c.height;
-  c.cylinder(0.42, h * 0.8, [0, 0, 0], STONE_DARK, 12);
-  c.cylinder(0.5, 0.18, [0, h * 0.8, 0], STONE, 12);
+  c.cylT(0.4, 0.5, h * 0.2, [0, 0, 0], STONE_DARK, 14);
+  c.cylT(0.34, 0.4, h * 0.5, [0, h * 0.2, 0], STONE, 14);
+  // Каменные пояса
+  c.cylT(0.37, 0.37, 0.07, [0, h * 0.4, 0], STONE_LIGHT, 14);
+  c.cylT(0.35, 0.35, 0.07, [0, h * 0.26, 0], STONE_LIGHT, 14);
+  // Бойницы
   for (let k = 0; k < 4; k++) {
-    const a = (k * Math.PI) / 2;
-    c.box([0.14, 0.26, 0.14], [Math.cos(a) * 0.5, h * 0.8 + 0.18, Math.sin(a) * 0.5], STONE);
+    const ang = (k / 4) * Math.PI * 2 + 0.4;
+    c.boxB([0.07, 0.2, 0.07], [Math.cos(ang) * 0.33, h * 0.45, Math.sin(ang) * 0.33], METAL_DARK);
   }
-  c.cone(0.8, 0.6, [0, h * 0.8 + 0.18, 0], ROOF_RED, 10);
-  c.box([0.12, 0.8, 0.12], [0, h * 0.8 + 0.6, 0], WOOD_DARK);
-  c.box([0.3, 0.18, 0.02], [0.16, h * 0.8 + 1.15, 0], "#C0392B");
+  // Смотровая площадка с навесом и ограждением
+  const topY = h * 0.7;
+  c.cylT(0.44, 0.44, 0.1, [0, topY, 0], STONE);
+  for (let k = 0; k < 8; k++) {
+    const ang = (k / 8) * Math.PI * 2;
+    c.boxB([0.1, 0.22, 0.1], [Math.cos(ang) * 0.38, topY + 0.1, Math.sin(ang) * 0.38], STONE_LIGHT);
+  }
+  c.cone(0.82, h * 0.16, [0, topY + 0.1, 0], ROOF_RED, 10);
+  // Флаг
+  c.flag(0, topY + 0.1 + h * 0.16, 0, 0.5);
 };
 
-/** Пушечная батарея: каменный форт с двумя пушками на лафетах. */
+/** Пушечная батарея: каменный бастион с зубцами, две пушки на лафетах и ядра. */
 const battery: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  c.box([a, h * 0.55, w], [-a / 2, 0, -w / 2], STONE_DARK);
-  c.box([a + 0.1, 0.14, w + 0.1], [-a / 2 - 0.05, h * 0.55, -w / 2 - 0.05], STONE);
-  for (const x of [-a * 0.7, -a * 0.3]) {
-    c.cylinder(0.16, 0.3, [x, h * 0.69, -w * 0.5], WOOD_DARK, 10);
-    c.box([0.6, 0.12, 0.12], [x + 0.25, h * 0.85, -w * 0.5], METAL);
+  const wallY = h * 0.55;
+
+  c.boxB([a + 0.08, 0.12, w + 0.08], [0, 0, 0], STONE_DARK);
+  c.boxB([a, wallY, w], [0, 0.12, 0], STONE);
+  c.merlons(a, w, 0.12 + wallY, STONE_LIGHT, 0.16, 0.4);
+  // Кладка: горизонтальные швы
+  for (let k = 1; k < 3; k++) {
+    c.boxB([a + 0.02, 0.03, w + 0.02], [0, 0.12 + (wallY * k) / 3, 0], STONE_DARK);
   }
+
+  // Пушки на лафетах, смотрят в море (+Z)
+  for (const x of [-a * 0.22, a * 0.22]) {
+    c.boxB([0.26, 0.14, 0.4], [x, 0.12 + wallY, w * 0.18], WOOD_DARK);
+    c.boxB([0.2, 0.06, 0.12], [x, 0.12 + wallY - 0.06, w * 0.18], WOOD);
+    // Ствол
+    const barrel = MeshBuilder.CreateCylinder(
+      `${c.name}_p${c.parts.length}`,
+      { diameter: 0.13, height: 0.52, tessellation: 10 },
+      c.scene,
+    );
+    barrel.position.set(x, 0.2 + wallY, w * 0.32);
+    barrel.rotation.x = Math.PI / 2 - 0.12;
+    c.parts.push({ mesh: barrel, color: METAL_DARK });
+    c.sph(0.11, [x, 0.2 + wallY, w * 0.32 + 0.26], METAL);
+  }
+  // Пирамида ядер
+  for (let k = 0; k < 4; k++) {
+    c.sph(0.09, [a * 0.38 + (k % 2) * 0.1, 0.12 + wallY + 0.05 + Math.floor(k / 2) * 0.08, -w * 0.3], METAL_DARK);
+  }
+  // Флаг
+  c.flag(-a * 0.4, 0.12 + wallY, -w * 0.4, 0.5);
 };
 
-/** Мортира: массивная чаша-ствол, направленная вверх, на каменном основании. */
+/** Мортира: каменный дворик с чашей, стволом вверх и пирамидой ядер. */
 const mortar: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  c.box([a, h * 0.4, w], [-a / 2, 0, -w / 2], STONE_DARK);
-  c.cylinder(0.42, h * 0.5, [0, h * 0.4, -w * 0.5], METAL, 14);
-  c.cone(0.46, 0.26, [0, h * 0.9, -w * 0.5], METAL, 14);
-  c.box([0.25, 0.1, 0.25], [0, h * 0.4 + 0.02, -w * 0.5 + 0.5], WOOD_DARK);
+  const baseY = h * 0.34;
+
+  c.boxB([a + 0.06, 0.12, w + 0.06], [0, 0, 0], STONE_DARK);
+  c.boxB([a, baseY, w], [0, 0.12, 0], STONE);
+  c.merlons(a, w, 0.12 + baseY, STONE_LIGHT, 0.14, 0.42);
+  // Чаша-основание
+  c.cylT(0.34, 0.42, 0.14, [0, 0.12 + baseY, 0], METAL_DARK, 14);
+  // Ствол, наклонённый вверх
+  const tube = MeshBuilder.CreateCylinder(
+    `${c.name}_p${c.parts.length}`,
+    { diameterTop: 0.3, diameterBottom: 0.36, height: h * 0.52, tessellation: 14 },
+    c.scene,
+  );
+  tube.position.set(0, 0.12 + baseY + 0.14 + h * 0.22, 0);
+  tube.rotation.x = 0.16;
+  c.parts.push({ mesh: tube, color: METAL });
+  // Обручи
+  c.cylT(0.18, 0.18, 0.05, [0, 0.12 + baseY + 0.2, 0], METAL_DARK, 14);
+  c.cylT(0.17, 0.17, 0.05, [0, 0.12 + baseY + 0.36, 0], METAL_DARK, 14);
+  // Ядра
+  for (let k = 0; k < 3; k++) {
+    c.sph(0.1, [-a * 0.32 + (k % 2) * 0.11, 0.17 + baseY, w * 0.32 - Math.floor(k / 2) * 0.1], METAL_DARK);
+  }
+  c.barrel(0.11, 0.26, [a * 0.32, 0.12 + baseY, w * 0.3]);
 };
 
-/** Форт: каменная крепость с четырьмя башнями и флагом. */
+/** Форт: каменные стены с четырьмя бастионами, воротами, пушками и флагом. */
 const fort: Builder = (c) => {
   const { along: a, across: w, height: h } = c;
-  c.box([a * 0.85, h * 0.55, w * 0.85], [-a * 0.425, 0, -w * 0.425], STONE);
-  for (const [x, z] of [
-    [-a * 0.05, -w * 0.05],
-    [-a * 0.8, -w * 0.05],
-    [-a * 0.05, -w * 0.8],
-    [-a * 0.8, -w * 0.8],
-  ] as const) {
-    c.cylinder(0.32, h * 0.9, [x, 0, z], STONE_DARK, 10);
-    c.cone(0.52, 0.4, [x, h * 0.9, z], ROOF_RED, 8);
+  const wallH = h * 0.5;
+  const t = 0.26;
+
+  c.boxB([a + 0.06, 0.12, w + 0.06], [0, 0, 0], STONE_DARK);
+  // Внутренний двор песчаный
+  c.boxB([a - t * 2, 0.14, w - t * 2], [0, 0.02, 0], STONE_LIGHT);
+  // Стены по периметру
+  c.boxB([a, wallH, t], [0, 0.12, -w / 2 + t / 2], STONE);
+  c.boxB([a, wallH, t], [0, 0.12, w / 2 - t / 2], STONE);
+  c.boxB([t, wallH, w - t * 2], [-a / 2 + t / 2, 0.12, 0], STONE);
+  c.boxB([t, wallH, w - t * 2], [a / 2 - t / 2, 0.12, 0], STONE);
+  // Зубцы по стенам
+  c.merlons(a, w, 0.12 + wallH, STONE_LIGHT, 0.15, 0.38);
+  c.merlons(a - t * 2, w - t * 2, 0.12 + wallH, STONE_LIGHT, 0.12, 0.42);
+
+  // Угловые бастионы с шатрами
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const x = sx * (a / 2 - 0.18);
+      const z = sz * (w / 2 - 0.18);
+      c.cylT(0.24, 0.28, h * 0.72, [x, 0.12, z], STONE_DARK, 10);
+      c.cylT(0.3, 0.3, 0.08, [x, 0.12 + h * 0.72, z], STONE_LIGHT, 10);
+      c.cone(0.62, h * 0.16, [x, 0.12 + h * 0.8, z], ROOF_RED, 8);
+    }
   }
-  c.cylinder(0.04, 1.0, [-a * 0.42, h * 0.55, -w * 0.42], METAL, 6);
-  c.box([0.36, 0.22, 0.02], [-a * 0.42 + 0.18, h * 0.55 + 0.82, -w * 0.42], "#C0392B");
+
+  // Ворота с аркой и решёткой
+  c.boxB([0.7, wallH * 0.7, 0.1], [0, 0.12, w / 2 - t / 2], WOOD_DARK);
+  for (let k = -1; k <= 1; k++) {
+    c.boxB([0.05, wallH * 0.62, 0.02], [k * 0.2, 0.16, w / 2 - t / 2 + 0.06], METAL_DARK);
+  }
+  c.boxB([0.9, 0.1, 0.34], [0, 0.12 + wallH * 0.7, w / 2 - t / 2], STONE_LIGHT);
+
+  // Пушки во дворе
+  for (const sx of [-1, 1]) {
+    const x = sx * a * 0.26;
+    c.boxB([0.22, 0.12, 0.34], [x, 0.12, -w * 0.2], WOOD_DARK);
+    const barrel = MeshBuilder.CreateCylinder(
+      `${c.name}_p${c.parts.length}`,
+      { diameter: 0.11, height: 0.44, tessellation: 10 },
+      c.scene,
+    );
+    barrel.position.set(x, 0.25, -w * 0.2 + 0.2);
+    barrel.rotation.x = Math.PI / 2 - 0.1;
+    c.parts.push({ mesh: barrel, color: METAL_DARK });
+  }
+
+  // Флаг над цитаделью
+  c.boxB([0.5, h * 0.22, 0.5], [0, 0.12, 0], STONE);
+  c.flag(0, 0.12 + h * 0.22, 0, 1.0);
 };
 
-/** Декор: пальма, статуя, фонтан (по 1x1). */
+/** Пальма: сегментированный ствол, веер листьев и кокосы. */
 const decorPalm: Builder = (c) => {
   const h = c.height;
-  c.cylinder(0.08, h * 0.7, [0, 0, 0], WOOD, 8);
-  for (let k = 0; k < 5; k++) {
-    const a = (k / 5) * Math.PI * 2;
-    c.box([0.6, 0.06, 0.2], [Math.cos(a) * 0.3, h * 0.72, Math.sin(a) * 0.3], LEAF);
+  const segs = 5;
+  for (let k = 0; k < segs; k++) {
+    const y = (h * 0.72 * k) / segs;
+    const lean = 0.03 * k;
+    c.cylT(0.075 - k * 0.005, 0.085 - k * 0.005, (h * 0.72) / segs, [lean, y, 0], k % 2 ? WOOD : WOOD_LIGHT, 8);
   }
-  c.sphere(0.18, [0, h * 0.72, 0], "#2E5E2A");
+  const topY = h * 0.72;
+  for (let k = 0; k < 7; k++) {
+    const ang = (k / 7) * Math.PI * 2;
+    const frond = MeshBuilder.CreateBox(
+      `${c.name}_p${c.parts.length}`,
+      { width: 0.62, height: 0.04, depth: 0.16 },
+      c.scene,
+    );
+    frond.position.set(Math.cos(ang) * 0.28, topY + 0.04, Math.sin(ang) * 0.28);
+    frond.rotation.y = -ang;
+    frond.rotation.z = -0.28;
+    c.parts.push({ mesh: frond, color: k % 2 ? LEAF : LEAF_DARK });
+  }
+  for (let k = 0; k < 3; k++) {
+    const ang = (k / 3) * Math.PI * 2;
+    c.sph(0.1, [Math.cos(ang) * 0.1, topY - 0.06, Math.sin(ang) * 0.1], "#6B4A2A");
+  }
 };
+
+/** Статуя: двухступенчатый пьедестал, фигура и табличка. */
 const decorStatue: Builder = (c) => {
   const h = c.height;
-  c.box([0.7, h * 0.18, 0.7], [0, 0, 0], STONE_DARK);
-  c.cylinder(0.14, h * 0.55, [0, h * 0.18, 0], STONE, 10);
-  c.sphere(0.3, [0, h * 0.85, 0], STONE);
+  c.boxB([0.78, 0.1, 0.78], [0, 0, 0], STONE_DARK);
+  c.boxB([0.62, 0.08, 0.62], [0, 0.1, 0], STONE_LIGHT);
+  c.boxB([0.44, h * 0.3, 0.44], [0, 0.18, 0], STONE);
+  c.boxB([0.3, 0.06, 0.02], [0, 0.24, 0.23], GOLD);
+  // Фигура
+  c.cyl(0.11, h * 0.34, [0, 0.18 + h * 0.3, 0], CREAM, 10);
+  c.sph(0.15, [0, 0.18 + h * 0.3 + h * 0.34 + 0.06, 0], CREAM);
+  c.boxB([0.06, h * 0.2, 0.06], [0.1, 0.18 + h * 0.3 + h * 0.1, 0.04], CREAM);
 };
+
+/** Фонтан: круглый бассейн, вода, колонна с чашей и струи. */
 const decorFountain: Builder = (c) => {
   const h = c.height;
-  c.cylinder(0.45, h * 0.3, [0, 0, 0], STONE, 14);
-  c.cylinder(0.1, h * 0.55, [0, h * 0.3, 0], STONE, 8);
-  c.sphere(0.3, [0, h * 0.9, 0], "#8FD3E8");
-  c.cylinder(0.35, 0.06, [0, h * 0.3 + 0.03, 0], "#8FD3E8", 14);
+  c.cylT(0.44, 0.46, 0.12, [0, 0, 0], STONE_DARK, 16);
+  c.cylT(0.4, 0.4, 0.26, [0, 0.12, 0], STONE, 16);
+  c.cylT(0.34, 0.34, 0.04, [0, 0.3, 0], WATER, 16);
+  c.cyl(0.09, h * 0.4, [0, 0.3, 0], STONE_LIGHT, 10);
+  c.cylT(0.24, 0.16, 0.08, [0, 0.3 + h * 0.4, 0], STONE_LIGHT, 12);
+  c.cylT(0.2, 0.2, 0.03, [0, 0.34 + h * 0.4, 0], WATER, 12);
+  // Струи
+  for (let k = 0; k < 4; k++) {
+    const ang = (k / 4) * Math.PI * 2;
+    c.cyl(0.015, 0.16, [Math.cos(ang) * 0.06, 0.36 + h * 0.4, Math.sin(ang) * 0.06], WATER, 4);
+  }
+  c.sph(0.09, [0, 0.34 + h * 0.4 + 0.16, 0], WATER);
 };
 
 const BUILDERS: Partial<Record<BuildingKind, Builder>> = {
@@ -302,6 +691,16 @@ const BUILDERS: Partial<Record<BuildingKind, Builder>> = {
   decor_fountain: decorFountain,
 };
 
+function materialFor(scene: Scene, name: string, hex: string, glow = false): StandardMaterial {
+  const m = new StandardMaterial(name, scene);
+  m.diffuseColor = Color3.FromHexString(hex);
+  m.specularColor = Color3.Black();
+  if (glow) {
+    m.emissiveColor = Color3.FromHexString(hex).scale(0.55);
+  }
+  return m;
+}
+
 /**
  * Строит модель здания как ОДИН меш с геометрией. Возвращает null, если для вида
  * модели нет — тогда сцена рисует обычный блок.
@@ -318,26 +717,30 @@ export function buildBuildingModel(
   if (!builder) return null;
   const ctx = new BuildCtx(scene, name, along, across, height);
   builder(ctx);
-  // Части группируем по цвету, чтобы материалов было мало, и склеиваем в один меш.
-  const byColor = new Map<string, Mesh[]>();
+
+  // Части группируем по цвету: материалов меньше, и сливаем всё в один меш.
+  const byColor = new Map<string, { meshes: Mesh[]; glow: boolean }>();
   for (const p of ctx.parts) {
-    const list = byColor.get(p.color) ?? [];
-    list.push(p.mesh);
-    byColor.set(p.color, list);
+    const key = `${p.color}|${p.glow ? 1 : 0}`;
+    const entry = byColor.get(key) ?? { meshes: [], glow: p.glow === true };
+    entry.meshes.push(p.mesh);
+    byColor.set(key, entry);
   }
   const merged: Mesh[] = [];
-  for (const [color, meshes] of byColor) {
-    const one = Mesh.MergeMeshes(meshes, true, true, undefined, false, true);
+  for (const [key, entry] of byColor) {
+    const one = Mesh.MergeMeshes(entry.meshes, true, true, undefined, false, true);
     if (!one) continue;
-    one.material = materialFor(scene, `${name}_m_${color.slice(1)}`, color);
+    const color = key.split("|")[0];
+    one.material = materialFor(scene, `${name}_m_${color.slice(1)}_${entry.glow ? "g" : "n"}`, color, entry.glow);
     merged.push(one);
   }
   if (!merged.length) return null;
-  // Итог — один меш с геометрией: pick, тени и каркас работают как у блока.
+
   const root = Mesh.MergeMeshes(merged, true, true, undefined, false, true);
   if (!root) return null;
   root.name = name;
   root.isPickable = true;
+  // Центрируем по X/Z: низ модели остаётся на y = 0.
   const bb = root.getBoundingInfo().boundingBox;
   const cx = (bb.minimum.x + bb.maximum.x) / 2;
   const cz = (bb.minimum.z + bb.maximum.z) / 2;
