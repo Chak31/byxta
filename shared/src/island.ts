@@ -1,6 +1,13 @@
 export const PLATEAU_F = 0.8;
 const BUILD_MARGIN = 0.015;
 
+/**
+ * Ширина полосы мелководья за берегом, в клетках. Водные здания (порт, верфь)
+ * ставятся тут: часть клеток на суше, часть в воде. Запас на будущее — если
+ * появятся большие причалы, полосу можно расширить одной правкой.
+ */
+export const SHALLOW_BAND = 4;
+
 export interface IslandSpec {
   id: string;
   name: string;
@@ -142,6 +149,29 @@ function insidePlateau(x: number, z: number, size: number, spec: IslandSpec): bo
   const theta = Math.atan2(nz, nx);
   const r = Math.hypot(nx, nz);
   return r < PLATEAU_F * islandRadius(spec, theta) - BUILD_MARGIN;
+}
+
+/**
+ * Глубина клетки в клетках: больше нуля — вода, меньше — суша. Считается по
+ * расстоянию до береговой линии острова вдоль луча из центра.
+ */
+export function waterDepth(i: number, j: number, size: number, spec: IslandSpec): number {
+  const half = size / 2;
+  const cx = i + 0.5 - half;
+  const cz = j + 0.5 - half;
+  const theta = Math.atan2(cz, cx);
+  const coast = islandRadius(spec, theta) * half;
+  return Math.hypot(cx, cz) - coast;
+}
+
+/**
+ * Клетка пригодна для водного здания: либо обычная суша под застройку, либо
+ * береговая полоса и мелководье (там суша не строится, но причалу нужна).
+ */
+export function isCellForWaterBuilding(i: number, j: number, size: number, spec: IslandSpec): boolean {
+  if (isCellBuildable(i, j, size, spec)) return true;
+  const d = waterDepth(i, j, size, spec);
+  return d > 0 && d <= SHALLOW_BAND;
 }
 
 export function isCellBuildable(i: number, j: number, size: number, spec: IslandSpec): boolean {

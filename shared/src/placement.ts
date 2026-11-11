@@ -1,4 +1,4 @@
-import { isCellBuildable, type IslandSpec } from "./island";
+import { isCellBuildable, isCellForWaterBuilding, type IslandSpec } from "./island";
 import { cellKey, type Cell } from "./build";
 import type { BuildingShape } from "./buildingKinds";
 
@@ -55,10 +55,12 @@ export class Layout {
     spec: IslandSpec,
     shape: BuildingShape,
     ignoreId?: string,
+    opts: { needsWater?: boolean } = {},
   ): boolean {
+    const fits = opts.needsWater ? isCellForWaterBuilding : isCellBuildable;
     return footprintCells(anchor, rot, shape).every((c) => {
       if (c.i < 0 || c.j < 0 || c.i >= size || c.j >= size) return false;
-      if (!isCellBuildable(c.i, c.j, size, spec)) return false;
+      if (!fits(c.i, c.j, size, spec)) return false;
       const who = this.owner.get(cellKey(c));
       return who === undefined || who === ignoreId;
     });
@@ -70,18 +72,26 @@ export class Layout {
     size: number,
     spec: IslandSpec,
     shape: BuildingShape,
+    opts: { needsWater?: boolean } = {},
   ): string | null {
-    if (!this.canPlace(anchor, rot, size, spec, shape)) return null;
+    if (!this.canPlace(anchor, rot, size, spec, shape, undefined, opts)) return null;
     const id = newId();
     this.items.set(id, { id, anchor, rot, shape });
     this.occupy(id, anchor, rot, shape);
     return id;
   }
 
-  move(id: string, anchor: Cell, rot: Rotation, size: number, spec: IslandSpec): boolean {
+  move(
+    id: string,
+    anchor: Cell,
+    rot: Rotation,
+    size: number,
+    spec: IslandSpec,
+    opts: { needsWater?: boolean } = {},
+  ): boolean {
     const current = this.items.get(id);
     // Форма берётся у самой постройки: перенос не должен менять её размер.
-    if (!current || !this.canPlace(anchor, rot, size, spec, current.shape, id)) return false;
+    if (!current || !this.canPlace(anchor, rot, size, spec, current.shape, id, opts)) return false;
     this.release(current.anchor, current.rot, current.shape);
     this.items.set(id, { id, anchor, rot, shape: current.shape });
     this.occupy(id, anchor, rot, current.shape);

@@ -4093,7 +4093,7 @@ input[type="text"]:focus {
 }
 
 #ui > .bld-host.is-research > .bld:not(.bld--research) {
-  translate: calc(-50% - (var(--rs-panel-w) / 2) - var(--rs-gap)) -50%;
+  translate: -100% -50%;
 }
 
 #ui > .bld-host.is-research > .bld--research {
@@ -4891,4 +4891,9 @@ input[type="text"]:focus {
 
 .battle-list__row.is-busy .battle-list__lvl {
   color: #f0b8a8;
+}
+
+/* Правый край окна ратуши в точке здания; окно исследований начинается на --rs-gap правее. */
+#ui > .bld-host.is-research > .bld:not(.bld--research) {
+  translate: -100% -50%;
 }

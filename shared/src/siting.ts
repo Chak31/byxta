@@ -6,7 +6,12 @@
  */
 
 import { footprintCells, type Rotation } from "./placement";
-import { isCellBuildable, type IslandSpec } from "./island";
+import {
+  isCellBuildable,
+  isCellForWaterBuilding,
+  waterDepth,
+  type IslandSpec,
+} from "./island";
 import type { BuildingShape } from "./buildingKinds";
 
 export interface SitingCell {
@@ -15,7 +20,13 @@ export interface SitingCell {
 }
 
 /** Причина, по которой нельзя поставить. null — можно. */
-export type SitingProblem = "out_of_bounds" | "not_buildable" | "needs_water" | "occupied" | null;
+export type SitingProblem =
+  | "out_of_bounds"
+  | "not_buildable"
+  | "needs_water"
+  | "too_deep"
+  | "occupied"
+  | null;
 
 /** Клетки острова, которые вообще можно застроить. */
 export function buildableSetOf(size: number, spec: IslandSpec): Set<string> {
@@ -66,15 +77,28 @@ export function sitingProblem(args: {
   shape: BuildingShape;
   needsWater: boolean;
   size: number;
+  spec: IslandSpec;
   buildable: Set<string>;
 }): SitingProblem {
-  const { anchor, rot, shape, needsWater, size, buildable } = args;
+  const { anchor, rot, shape, needsWater, size, spec, buildable } = args;
   const cells = footprintCells(anchor, rot, shape);
   for (const c of cells) {
     if (c.i < 0 || c.j < 0 || c.i >= size || c.j >= size) return "out_of_bounds";
-    if (!buildable.has(`${c.i},${c.j}`)) return "not_buildable";
   }
-  if (needsWater && !touchesWater(anchor, rot, shape, size, buildable)) return "needs_water";
+  if (!needsWater) {
+    for (const c of cells) {
+      if (!buildable.has(`${c.i},${c.j}`)) return "not_buildable";
+    }
+    return null;
+  }
+  // Водное здание: половина клеток должна стоять в воде, остальные — на берегу.
+  // Глубже мелководья не пускаем: там уже открытое море.
+  let wet = 0;
+  for (const c of cells) {
+    if (!isCellForWaterBuilding(c.i, c.j, size, spec)) return "too_deep";
+    if (waterDepth(c.i, c.j, size, spec) > 0) wet += 1;
+  }
+  if (wet * 2 < cells.length) return "needs_water";
   return null;
 }
 
@@ -83,5 +107,6 @@ export const SITING_TEXT: Record<Exclude<SitingProblem, null>, string> = {
   occupied: "Здесь уже стоит другое здание",
   out_of_bounds: "Здесь нет места: край острова",
   not_buildable: "Здесь нельзя строить: вода или склон",
-  needs_water: "Нужна вода рядом: поставьте у берега",
+  needs_water: "Порту нужно стоять наполовину в воде: придвиньте к берегу",
+  too_deep: "Здесь слишком глубоко: ставьте у самой кромки берега",
 };

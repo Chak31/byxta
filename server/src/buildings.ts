@@ -17,7 +17,7 @@ import {
 import type { Cell } from "@buhta/shared/build";
 import { speedupPrice } from "@buhta/shared/speedup";
 import type { BuildingShape } from "@buhta/shared/buildingKinds";
-import { buildableSetOf, touchesWater } from "@buhta/shared/siting";
+import { buildableSetOf, sitingProblem } from "@buhta/shared/siting";
 import type { Db } from "./db";
 import { buildings, builders, decorInventory, resources, users } from "./schema";
 
@@ -294,12 +294,22 @@ async function placeDecor(
 
       const buildable = buildableSetOf(ISLAND_SIZE, getIsland(islandId));
       const anchor = { i: input.anchorI, j: input.anchorJ };
-      if (d.needsWater && !touchesWater(anchor, input.rot, d.shape, ISLAND_SIZE, buildable)) {
-        throw new BuildError(409, "needs_water");
+      // То же правило, что и в клиенте: водному зданию нужна половина клеток в воде.
+      const siteProblem = sitingProblem({
+        anchor,
+        rot: input.rot,
+        shape: d.shape,
+        needsWater: d.needsWater,
+        size: ISLAND_SIZE,
+        spec: getIsland(islandId),
+        buildable,
+      });
+      if (siteProblem !== null && siteProblem !== "occupied") {
+        throw new BuildError(409, siteProblem === "too_deep" ? "too_deep" : "needs_water");
       }
 
       const { layout } = await loadLayout(userId);
-      if (!layout.canPlace(anchor, input.rot, ISLAND_SIZE, getIsland(islandId), d.shape)) {
+      if (!layout.canPlace(anchor, input.rot, ISLAND_SIZE, getIsland(islandId), d.shape, undefined, { needsWater: d.needsWater })) {
         throw new BuildError(409, "cell_occupied");
       }
 
@@ -389,13 +399,24 @@ async function placeDecor(
 
       const d = defOf(existing.kind);
       const buildable = buildableSetOf(ISLAND_SIZE, getIsland(islandId));
-      if (d?.needsWater && !touchesWater({ i: input.anchorI, j: input.anchorJ }, input.rot, d.shape, ISLAND_SIZE, buildable)) {
-        throw new BuildError(409, "needs_water");
+      if (d?.needsWater) {
+        const siteProblem = sitingProblem({
+          anchor: { i: input.anchorI, j: input.anchorJ },
+          rot: input.rot,
+          shape: d.shape,
+          needsWater: true,
+          size: ISLAND_SIZE,
+          spec: getIsland(islandId),
+          buildable,
+        });
+        if (siteProblem !== null && siteProblem !== "occupied") {
+          throw new BuildError(409, siteProblem === "too_deep" ? "too_deep" : "needs_water");
+        }
       }
 
       const { layout } = await loadLayout(userId);
       // Форма при переносе берётся у самой постройки, поэтому move её не принимает.
-      if (!layout.move(id, { i: input.anchorI, j: input.anchorJ }, input.rot, ISLAND_SIZE, getIsland(islandId))) {
+      if (!layout.move(id, { i: input.anchorI, j: input.anchorJ }, input.rot, ISLAND_SIZE, getIsland(islandId), { needsWater: d?.needsWater })) {
         throw new BuildError(409, "cannot_move");
       }
 

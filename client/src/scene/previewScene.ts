@@ -19,7 +19,7 @@ import "@babylonjs/core/Culling/ray.js";
 import "@babylonjs/core/Rendering/depthRendererSceneComponent.js";
 
 import { buildTerrain } from "../core/terrain";
-import { DEFAULT_ISLAND_ID, buildableCells, getIsland, type IslandSpec } from "@buhta/shared/island";
+import { DEFAULT_ISLAND_ID, buildableCells, getIsland, isCellForWaterBuilding, type IslandSpec } from "@buhta/shared/island";
 import {
   COLOR_PRESETS,
   POLAR_RADIUS,
@@ -71,6 +71,8 @@ export class PreviewScene {
   private readonly terrainCache = new Map<string, Mesh>();
   private gridMesh: Mesh | null = null;
   private buildMesh: Mesh | null = null;
+  /** Синяя зона мелководья: показывается только для водных зданий. */
+  private waterZone: Mesh | null = null;
   private water: WaterHandle | null = null;
   private readonly layout = new Layout();
   private readonly buildingMeshes = new Map<string, Mesh>();
@@ -570,6 +572,7 @@ export class PreviewScene {
 
     this.rebuildGrid();
     this.rebuildBuildable();
+    this.rebuildWaterZone();
   }
 
   private cells() {
@@ -618,6 +621,52 @@ export class PreviewScene {
     lines.alpha = 0.08;
     lines.isPickable = false;
     this.gridMesh = lines as unknown as Mesh;
+  }
+
+  /** Синяя зона для водных зданий: клетки, где можно ставить причал (берег и мелководье). */
+  private rebuildWaterZone() {
+    this.waterZone?.dispose();
+    this.waterZone = null;
+    const buildable = this.buildable();
+    const cells: Array<{ i: number; j: number }> = [];
+    for (let j = 0; j < this.size; j++) {
+      for (let i = 0; i < this.size; i++) {
+        if (buildable.has(`${i},${j}`)) continue;
+        if (isCellForWaterBuilding(i, j, this.size, this.island)) cells.push({ i, j });
+      }
+    }
+    if (!cells.length) return;
+    const half = this.size / 2;
+    const quad = MeshBuilder.CreateGround("waterZone", { width: 0.94, height: 0.94 }, this.scene);
+    const mat = new StandardMaterial("waterZoneMat", this.scene);
+    mat.diffuseColor = Color3.FromHexString("#4AA8E0");
+    mat.emissiveColor = Color3.FromHexString("#4AA8E0").scale(0.12);
+    mat.specularColor = Color3.Black();
+    mat.alpha = 0.32;
+    mat.backFaceCulling = false;
+    quad.material = mat;
+    quad.isPickable = false;
+    const buffer = new Float32Array(cells.length * 16);
+    const one = Vector3.One();
+    const rot = Quaternion.Identity();
+    const pos = new Vector3();
+    let k = 0;
+    for (const { i, j } of cells) {
+      pos.set(i + 0.5 - half, this.plateau + 0.016, j + 0.5 - half);
+      const m = Matrix.Compose(one, rot, pos);
+      for (let p = 0; p < 16; p++) buffer[k++] = m.m[p];
+    }
+    quad.thinInstanceSetBuffer("matrix", buffer, 16, false);
+    quad.setEnabled(false);
+    this.waterZone = quad;
+    this.syncWaterZone();
+  }
+
+  /** Показать синюю зону только в режиме строительства и когда в руке водное здание. */
+  private syncWaterZone() {
+    const kind = this.session?.kind;
+    const needsWater = kind !== undefined && defOf(kind)?.needsWater === true;
+    this.waterZone?.setEnabled(this.buildMode && needsWater);
   }
 
   private rebuildBuildable() {
@@ -773,10 +822,14 @@ export class PreviewScene {
 
   private cancelSession() {
     const s = this.session;
-    if (!s) return;
+    if (!s) {
+      this.syncWaterZone();
+      return;
+    }
     this.session = null;
     if (s.id !== null) this.syncBuilding(s.id);
     this.ghost?.setEnabled(false);
+    this.syncWaterZone();
   }
 
   /** Здание строится или готово: вид меняется без перезагрузки. */
@@ -859,6 +912,7 @@ export class PreviewScene {
   private beginDrag(id: string) {
     const p = this.layout.get(id);
     if (!p) return;
+    this.syncWaterZone();
     // Пока тянем здание, камера не должна вращаться за тем же жестом.
     this.lockCameraRotate(true);
     this.session = { id, anchor: p.anchor, rot: p.rot, kind: this.buildingKinds.get(id) ?? "townhall" };
@@ -1141,6 +1195,7 @@ export class PreviewScene {
   }
 
   private updateGhost() {
+    this.syncWaterZone();
     if (!this.session || !this.ghost || !this.ghostMats) return;
     const cell = this.pickCell();
     this.session.anchor = cell;
@@ -1157,12 +1212,15 @@ export class PreviewScene {
       shape: shapeOf(kind),
       needsWater: def?.needsWater ?? false,
       size: this.size,
+      spec: this.island,
       buildable: this.buildable(),
     });
     // Занятость — отдельно: её знает раскладка.
     const occupied =
       problem === null &&
-      !this.layout.canPlace(cell, this.session.rot, this.size, this.island, shapeOf(kind), this.session.id ?? undefined);
+      !this.layout.canPlace(cell, this.session.rot, this.size, this.island, shapeOf(kind), this.session.id ?? undefined, {
+        needsWater: def?.needsWater ?? false,
+      });
     const finalProblem: SitingProblem = problem ?? (occupied ? "occupied" : null);
     if (finalProblem !== this.lastProblem) {
       this.lastProblem = finalProblem;
@@ -1290,7 +1348,9 @@ export class PreviewScene {
     const anchor = s.anchor;
     const rot = s.rot;
     const kind = s.kind;
-    const id = this.layout.place(anchor, rot, this.size, this.island, shapeOf(kind));
+    const id = this.layout.place(anchor, rot, this.size, this.island, shapeOf(kind), {
+      needsWater: defOf(kind)?.needsWater ?? false,
+    });
     if (!id) return null;
     this.buildingKinds.set(id, kind);
     this.syncBuilding(id);
