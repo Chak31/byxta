@@ -40,6 +40,7 @@ import { DEFENSE_RANGE } from "@buhta/shared/research";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { groundHeightAt } from "../core/terrain";
 import { buildBuildingModel } from "../core/buildingModels";
+import { NightLights } from "../core/nightLights";
 import type { Material } from "@babylonjs/core/Materials/material.js";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration.js";
@@ -79,6 +80,8 @@ export class PreviewScene {
   private water: WaterHandle | null = null;
   private readonly layout = new Layout();
   private readonly buildingMeshes = new Map<string, Mesh>();
+  /** Ночное освещение: пул ламп, свечение окон и фонарей. */
+  private nightLights!: NightLights;
   private buildingMat: StandardMaterial | null = null;
   private ghost: Mesh | null = null;
   private ghostMats: { ok: StandardMaterial; bad: StandardMaterial } | null = null;
@@ -343,6 +346,7 @@ export class PreviewScene {
     this.sun.shadowMaxZ = size * 4;
 
     this.shadows = new ShadowGenerator(2048, this.sun);
+    this.nightLights = new NightLights(this.scene);
     this.shadows.usePoissonSampling = true;
     this.shadows.bias = 0.003;
     this.shadows.normalBias = 0.02;
@@ -1081,6 +1085,7 @@ export class PreviewScene {
     }
     this.placeMesh(mesh, p.anchor, p.rot, kind);
     mesh.setEnabled(true);
+    this.refreshLampSpots();
 
     // Строящееся видно сразу: полупрозрачный корпус и жёлтые леса.
     if (this.underConstruction.has(id)) {
@@ -1516,6 +1521,30 @@ export class PreviewScene {
     this.applySeabedHorizon();
   }
 
+  /**
+   * Точки света ночью: фонарные столбы, маяк и порт. Ставим их в ночной пул
+   * (ближайшие к камере получают настоящий PointLight, остальные светятся без ламп).
+   */
+  private refreshLampSpots(): void {
+    if (!this.nightLights) return;
+    const spots: Array<{ id: string; position: Vector3; radius: number; strength: number }> = [];
+    for (const [id, mesh] of this.buildingMeshes) {
+      const kind = this.buildingKinds.get(id);
+      if (!kind || !mesh.isEnabled()) continue;
+      const lit = kind === "decor_lamp" || kind === "lighthouse" || kind === "port";
+      if (!lit) continue;
+      const pos = mesh.getAbsolutePosition().clone();
+      pos.y += kind === "lighthouse" ? 5 : 1.6;
+      spots.push({
+        id,
+        position: pos,
+        radius: kind === "lighthouse" ? 6 : 3,
+        strength: kind === "lighthouse" ? 1.6 : 1,
+      });
+    }
+    this.nightLights.setSpots(spots);
+  }
+
   /** Перейти на конкретный игровой день. Нужно для проверки фаз луны. */
   setDays(days: number): void {
     this.gameDays = Math.max(0, Math.floor(days));
@@ -1682,6 +1711,8 @@ export class PreviewScene {
 
     // Ночью тени мягче: тёмные тени поверх тёмной сцены дают кашу.
     this.shadows.darkness = 0.42 - 0.16 * n;
+    // Огни: включаются при наступлении ночи, гаснут на рассвете.
+    this.nightLights?.setNight(n);
   }
 
   /** Подписка на смену времени: интерфейс показывает часы. */

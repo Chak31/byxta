@@ -25,6 +25,7 @@ export const BUILDING_KINDS = [
   "decor_palm",
   "decor_statue",
   "decor_fountain",
+  "decor_lamp",
 ] as const;
 
 export type BuildingKind = (typeof BUILDING_KINDS)[number];
@@ -119,6 +120,7 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   decor_palm: def("decor_palm", "Пальма", { along: 1, across: 1 }, 2.2, 1, 0, "decor", { removable: true }),
   decor_statue: def("decor_statue", "Статуя", { along: 1, across: 1 }, 1.8, 1, 0, "decor", { removable: true }),
   decor_fountain: def("decor_fountain", "Фонтан", { along: 1, across: 1 }, 1.2, 1, 0, "decor", { removable: true }),
+  decor_lamp: def("decor_lamp", "Фонарный столб", { along: 1, across: 1 }, 2.4, 1, 0, "decor", { removable: true }),
 };
 
 /** Формы старых видов: нужны, чтобы существующие постройки не потеряли размер. */
@@ -199,6 +201,7 @@ const FIXED_LIMITS: Partial<Record<BuildingKind, number>> = {
   decor_palm: Number.POSITIVE_INFINITY,
   decor_statue: Number.POSITIVE_INFINITY,
   decor_fountain: Number.POSITIVE_INFINITY,
+  decor_lamp: Number.POSITIVE_INFINITY,
 };
 
 /**
@@ -307,6 +310,7 @@ const COST_BASE: Record<BuildingKind, Partial<Record<Resource, number>>> = {
   decor_palm: {},
   decor_statue: {},
   decor_fountain: {},
+  decor_lamp: {},
 };
 
 export type Cost = Partial<Record<Resource, number>>;
@@ -330,7 +334,7 @@ export function costFor(kind: string, level: number, islandMultiplier = 1): Cost
 // --- декор ---
 
 /** Виды, которые покупаются в магазине, а не строятся. */
-export const DECOR_KINDS = ["decor_palm", "decor_statue", "decor_fountain"] as const;
+export const DECOR_KINDS = ["decor_palm", "decor_statue", "decor_fountain", "decor_lamp"] as const;
 export type DecorKind = (typeof DECOR_KINDS)[number];
 
 /** Цена одной штуки в магазине. */
@@ -338,6 +342,7 @@ export const DECOR_PRICES: Record<DecorKind, number> = {
   decor_palm: 40,
   decor_statue: 120,
   decor_fountain: 300,
+  decor_lamp: 90,
 };
 
 /** Покупается ли вид в магазине. */
@@ -389,3 +394,9 @@ export function isUnlocked(kind: BuildingKind, townhallLevel: number): boolean {
 export function unlockLevelOf(kind: BuildingKind): number {
   return BUILDING_DEFS[kind].unlockAt;
 }
+
+/** Сколько источников света (PointLight) одновременно — для слабых компьютеров. */
+export const MAX_LIGHTS = 8;
+
+/** Радиус освещения фонарного столба, в клетках. */
+export const LAMP_RADIUS = 3;

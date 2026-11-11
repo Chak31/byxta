@@ -326,6 +326,14 @@ function kindIcon(kind: BuildingKind): string {
         <circle cx="17" cy="7" r="2.6" fill="currentColor"/>
         <path d="M13.5 17c0-4 1.5-7 3.5-7s3.5 3 3.5 7z" fill="currentColor"/>`);
 
+    // Декор: фонарный столб.
+    case "decor_lamp":
+      return svg(`
+        <path d="M14 22h6v2h-6z" fill="currentColor" opacity="0.7"/>
+        <path d="M16 22V9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M12.5 9h7l-1.2-2.5h-4.6z" fill="currentColor"/>
+        <path d="M13.5 9.5h5v3.5h-5z" fill="currentColor" opacity="0.5"/>`);
+
     // Декор: фонтан.
     case "decor_fountain":
       return svg(`

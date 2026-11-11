@@ -63,11 +63,13 @@ check("башня не требует воду", !BUILDING_DEFS.tower.needsWater
 
 const removable = BUILDING_KINDS.filter((k) => BUILDING_DEFS[k].removable);
 // Маяк и три вида декора.
-check("убирать можно четыре вида", removable.length === 4);
+check("убирать можно пять видов", removable.length === 5);
 check("убирать можно маяк", removable.includes("lighthouse"));
 check("убирать можно пальму", removable.includes("decor_palm"));
 check("убирать можно статую", removable.includes("decor_statue"));
 check("убирать можно фонтан", removable.includes("decor_fountain"));
+check("убирать можно фонарь", removable.includes("decor_lamp"));
+check("убирать можно фонарь", removable.includes("decor_lamp"));
 check("ратушу убирать нельзя", !BUILDING_DEFS.townhall.removable);
 
 // --- лимиты количества ---
@@ -209,7 +211,7 @@ check("у пальмы цены постройки нет", Object.keys(costFor(
 
 {
   const decor = BUILDING_KINDS.filter((k) => BUILDING_DEFS[k].category === "decor");
-  check("видов декора три", decor.length === 3, `получилось ${decor.length}`);
+  check("видов декора четыре", decor.length === 4, `получилось ${decor.length}`);
   check("у каждого декора есть цена", decor.every((k) => DECOR_PRICES[k as DecorKind] > 0));
   check("декор опознаётся", decor.every((k) => isDecor(k)));
   check("ратуша не декор", !isDecor("townhall"));
