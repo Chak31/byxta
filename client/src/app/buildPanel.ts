@@ -125,6 +125,7 @@ export const DECOR_LABEL: Record<string, string> = {
   decor_palm: "Пальма",
   decor_statue: "Статуя",
   decor_fountain: "Фонтан",
+  decor_lamp: "Фонарный столб",
 };
 
 const CATEGORY_NAMES: Record<BuildingCategory | "all", string> = {

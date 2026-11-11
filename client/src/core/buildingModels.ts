@@ -304,7 +304,7 @@ const lighthouse: Builder = (c) => {
   }
   c.cylT(0.44, 0.44, 0.04, [0, galY + 0.3, 0], METAL, 16);
   // Фонарная комната
-  c.cylT(0.24, 0.26, h * 0.09, [0, galY + 0.1, 0], GLOW, 12);
+  c.cylT(0.24, 0.26, h * 0.09, [0, galY + 0.1, 0], STONE_LIGHT, 12);
   for (let k = 0; k < 6; k++) {
     const ang = (k / 6) * Math.PI * 2;
     c.boxB([0.04, h * 0.09, 0.04], [Math.cos(ang) * 0.25, galY + 0.1, Math.sin(ang) * 0.25], METAL_DARK);
@@ -352,7 +352,7 @@ const port: Builder = (c) => {
   c.cyl(0.015, 0.42, [dl / 2 - 0.02, deckY + 0.42, -dw / 2 + 0.2], METAL_DARK, 4);
   // Фонарь
   c.cyl(0.05, 0.6, [-dl / 2 + 0.18, deckY, dw / 2 - 0.18], METAL_DARK, 6);
-  c.boxB([0.16, 0.18, 0.16], [-dl / 2 + 0.18, deckY + 0.6, dw / 2 - 0.18], GLOW, true);
+  c.boxB([0.16, 0.18, 0.16], [-dl / 2 + 0.18, deckY + 0.6, dw / 2 - 0.18], "#F7E7B8");
 };
 
 /** Верфь: стапель с рельсами, строящийся корпус, навес на опорах и кран. */
@@ -418,9 +418,9 @@ const tavern: Builder = (c) => {
   c.boxB([a, 0.09, w], [0, 0.1 + bodyH * 0.55, 0], WOOD_DARK);
   // Дверь и тёплые окна
   c.boxB([0.42, bodyH * 0.5, 0.07], [-a * 0.22, 0.1, w / 2 - 0.02], WOOD_DARK);
-  c.boxB([0.34, bodyH * 0.34, 0.05], [a * 0.2, 0.1 + bodyH * 0.16, w / 2 + 0.02], GLOW, true);
+  c.boxB([0.34, bodyH * 0.34, 0.05], [a * 0.2, 0.1 + bodyH * 0.16, w / 2 + 0.02], "#F7E7B8");
   c.boxB([0.46, bodyH * 0.08, 0.16], [a * 0.2, 0.1 + bodyH * 0.5, w / 2 + 0.05], WOOD_DARK);
-  c.boxB([0.34, bodyH * 0.3, 0.05], [-a * 0.28, 0.1 + bodyH * 0.6, w / 2 + 0.02], GLOW, true);
+  c.boxB([0.34, bodyH * 0.3, 0.05], [-a * 0.28, 0.1 + bodyH * 0.6, w / 2 + 0.02], "#F7E7B8");
 
   // Крыша + черепица
   const y = 0.1 + bodyH;
@@ -676,6 +676,31 @@ const decorFountain: Builder = (c) => {
   c.sph(0.09, [0, 0.34 + h * 0.4 + 0.16, 0], WATER);
 };
 
+const decorLamp: Builder = (c) => {
+  const h = c.height;
+  const IRON = METAL_DARK;
+  // Чугунная база с двумя ступенями
+  c.cyl(0.26, 0.1, [0, 0, 0], STONE_DARK, 12);
+  c.cyl(0.2, 0.08, [0, 0.1, 0], STONE, 12);
+  // Стойка: нижняя часть толще, верхняя тоньше
+  c.cylT(0.11, 0.06, h * 0.6, [0, 0.18, 0], IRON, 10);
+  c.cylT(0.06, 0.05, h * 0.2, [0, 0.18 + h * 0.6, 0], IRON, 10);
+  // Кольца-венцы по стойке
+  for (const y of [0.4, 1.0, 1.5]) c.cyl(0.13, 0.05, [0, y, 0], IRON, 12);
+  // Площадка под фонарём
+  const top = 0.18 + h * 0.8;
+  c.cyl(0.16, 0.05, [0, top, 0], IRON, 12);
+  // Четырёхгранный фонарь: стеклянная колба (тёплые стёкла без свечения ореола)
+  c.boxB([0.26, 0.34, 0.26], [0, top + 0.05, 0], "#F7E7B8");
+  // Рамки по углам фонаря
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    c.boxB([0.03, 0.36, 0.03], [sx * 0.135, top + 0.05, sz * 0.135], IRON);
+  }
+  // Пирамидальная крыша и шар-навершие
+  c.cone(0.42, 0.2, [0, top + 0.39, 0], IRON, 4, Math.PI / 4);
+  c.sph(0.07, [0, top + 0.66, 0], IRON);
+};
+
 const BUILDERS: Partial<Record<BuildingKind, Builder>> = {
   townhall,
   warehouse,
@@ -691,6 +716,7 @@ const BUILDERS: Partial<Record<BuildingKind, Builder>> = {
   decor_palm: decorPalm,
   decor_statue: decorStatue,
   decor_fountain: decorFountain,
+  decor_lamp: decorLamp,
 };
 
 /** Светящиеся материалы (окна, фонари) одного цвета на сцену: их яркость меняется ночью. */
@@ -722,7 +748,7 @@ export function setNightGlow(scene: Scene, n: number): void {
   const k = Math.min(1, Math.max(0, n));
   for (const m of byColor.values()) {
     // Тёплый свет окна ночью: не цвет стекла, а жёлтое свечение.
-    m.emissiveColor = new Color3(1, 0.78, 0.4).scale(0.85 * k);
+    m.emissiveColor = new Color3(1, 0.6, 0.28).scale(0.6 * k);
   }
 }
 
