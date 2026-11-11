@@ -39,7 +39,7 @@ import { heightOf, shapeCells, shapeOf, defOf, isDecor, buildSeconds, type Build
 import { DEFENSE_RANGE } from "@buhta/shared/research";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { groundHeightAt } from "../core/terrain";
-import { buildBuildingModel } from "../core/buildingModels";
+import { buildBuildingModel, setNightGlow } from "../core/buildingModels";
 import { NightLights } from "../core/nightLights";
 import type { Material } from "@babylonjs/core/Materials/material.js";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
@@ -415,6 +415,7 @@ export class PreviewScene {
 
     this.scene.onBeforeRenderObservable.add(() => {
       this.water?.update(performance.now() / 1000, this.camera.position);
+      this.nightLights?.setCamera(this.camera.position);
       this.seabedFade?.setVector3("cameraPosition", this.camera.position);
       this.tickClock();
       this.tickBuildLabels();
@@ -1450,6 +1451,7 @@ export class PreviewScene {
       mesh.dispose();
       this.buildingMeshes.delete(id);
     }
+    this.refreshLampSpots();
   }
 
   /** Кадр «солнце в объективе»: камера смотрит на закат, блик идёт дорожкой к острову. */
@@ -1713,6 +1715,7 @@ export class PreviewScene {
     this.shadows.darkness = 0.42 - 0.16 * n;
     // Огни: включаются при наступлении ночи, гаснут на рассвете.
     this.nightLights?.setNight(n);
+    setNightGlow(this.scene, n);
   }
 
   /** Подписка на смену времени: интерфейс показывает часы. */

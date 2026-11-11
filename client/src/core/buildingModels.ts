@@ -2,8 +2,10 @@ import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import type { BuildingKind } from "@buhta/shared/buildingKinds";
+import { buildDetailParts } from "./detailPass";
 
 /**
  * Процедурные 3D-модели зданий. Каждая модель собирается из простых мешей Babylon
@@ -691,12 +693,159 @@ const BUILDERS: Partial<Record<BuildingKind, Builder>> = {
   decor_fountain: decorFountain,
 };
 
+/** Светящиеся материалы (окна, фонари) одного цвета на сцену: их яркость меняется ночью. */
+const glowByScene = new WeakMap<Scene, Map<string, StandardMaterial>>();
+
+function glowMaterial(scene: Scene, hex: string): StandardMaterial {
+  let byColor = glowByScene.get(scene);
+  if (!byColor) {
+    byColor = new Map();
+    glowByScene.set(scene, byColor);
+  }
+  let m = byColor.get(hex);
+  if (!m) {
+    m = new StandardMaterial(`glow_${hex.slice(1)}`, scene);
+    m.diffuseColor = Color3.FromHexString(hex);
+    m.specularColor = Color3.Black();
+    // Свечение: emissive растёт ночью (см. setWindowGlow), днём окна обычного цвета.
+    m.emissiveColor = Color3.Black();
+    m.metadata = { base: hex };
+    byColor.set(hex, m);
+  }
+  return m;
+}
+
+/** Яркость окон: днём едва заметно, ночью ярко. n — nightMix (0..1). */
+export function setNightGlow(scene: Scene, n: number): void {
+  const byColor = glowByScene.get(scene);
+  if (!byColor) return;
+  const k = Math.min(1, Math.max(0, n));
+  for (const m of byColor.values()) {
+    // Тёплый свет окна ночью: не цвет стекла, а жёлтое свечение.
+    m.emissiveColor = new Color3(1, 0.78, 0.4).scale(0.85 * k);
+  }
+}
+
 function materialFor(scene: Scene, name: string, hex: string, glow = false): StandardMaterial {
+  if (glow) return glowMaterial(scene, hex);
   const m = new StandardMaterial(name, scene);
   m.diffuseColor = Color3.FromHexString(hex);
   m.specularColor = Color3.Black();
-  if (glow) {
-    m.emissiveColor = Color3.FromHexString(hex).scale(0.55);
+  return m;
+}
+
+/** Иконка над входом: что это за здание, видно издалека. */
+const SIGN_ICON: Partial<Record<BuildingKind, string>> = {
+  townhall: "crown",
+  warehouse: "crate",
+  tavern: "mug",
+  shipyard: "anchor",
+  port: "anchor",
+  admiralty: "flag",
+  fort: "shield",
+  battery: "cannon",
+  mortar: "cannon",
+};
+
+const signByScene = new WeakMap<Scene, Map<string, StandardMaterial>>();
+
+function drawIcon(ctx: CanvasRenderingContext2D, icon: string): void {
+  const cream = "#EFE3C6";
+  ctx.fillStyle = cream;
+  ctx.strokeStyle = cream;
+  ctx.lineWidth = 6;
+  ctx.lineCap = "round";
+  if (icon === "crate") {
+    ctx.fillRect(38, 46, 52, 42);
+    ctx.fillStyle = "#3B2A1A";
+    ctx.fillRect(44, 52, 40, 4);
+    ctx.fillRect(44, 74, 40, 4);
+  } else if (icon === "mug") {
+    ctx.fillRect(40, 48, 36, 46);
+    ctx.beginPath();
+    ctx.arc(80, 70, 12, -Math.PI / 2, Math.PI / 2);
+    ctx.stroke();
+    ctx.fillStyle = "#3B2A1A";
+    ctx.fillRect(40, 48, 36, 8);
+  } else if (icon === "anchor") {
+    ctx.beginPath();
+    ctx.arc(64, 42, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(64, 50);
+    ctx.lineTo(64, 98);
+    ctx.moveTo(46, 60);
+    ctx.lineTo(82, 60);
+    ctx.moveTo(40, 84);
+    ctx.arc(64, 84, 24, Math.PI * 0.12, Math.PI * 0.88);
+    ctx.stroke();
+  } else if (icon === "flag") {
+    ctx.beginPath();
+    ctx.moveTo(46, 30);
+    ctx.lineTo(46, 104);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(46, 34);
+    ctx.lineTo(92, 50);
+    ctx.lineTo(46, 66);
+    ctx.fill();
+  } else if (icon === "crown") {
+    ctx.beginPath();
+    ctx.moveTo(38, 84);
+    ctx.lineTo(44, 46);
+    ctx.lineTo(58, 66);
+    ctx.lineTo(64, 40);
+    ctx.lineTo(70, 66);
+    ctx.lineTo(84, 46);
+    ctx.lineTo(90, 84);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(38, 84, 52, 12);
+  } else if (icon === "shield") {
+    ctx.beginPath();
+    ctx.moveTo(64, 30);
+    ctx.lineTo(92, 42);
+    ctx.lineTo(88, 74);
+    ctx.quadraticCurveTo(80, 96, 64, 102);
+    ctx.quadraticCurveTo(48, 96, 40, 74);
+    ctx.lineTo(36, 42);
+    ctx.closePath();
+    ctx.fill();
+  } else if (icon === "cannon") {
+    ctx.fillRect(34, 56, 58, 14);
+    ctx.fillRect(84, 52, 10, 22);
+    ctx.beginPath();
+    ctx.arc(52, 84, 14, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function signMaterial(scene: Scene, icon: string): StandardMaterial {
+  let byIcon = signByScene.get(scene);
+  if (!byIcon) {
+    byIcon = new Map();
+    signByScene.set(scene, byIcon);
+  }
+  let m = byIcon.get(icon);
+  if (!m) {
+    const tex = new DynamicTexture(`sign_${icon}`, { width: 128, height: 128 }, scene, false);
+    tex.hasAlpha = true;
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = "#3B2A1A";
+    ctx.fillRect(6, 6, 116, 116);
+    ctx.strokeStyle = "#C9A063";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(9, 9, 110, 110);
+    drawIcon(ctx, icon);
+    tex.update();
+    m = new StandardMaterial(`signMat_${icon}`, scene);
+    m.diffuseTexture = tex;
+    m.emissiveTexture = tex;
+    m.disableLighting = true;
+    m.backFaceCulling = false;
+    m.useAlphaFromDiffuseTexture = true;
+    byIcon.set(icon, m);
   }
   return m;
 }
@@ -717,6 +866,12 @@ export function buildBuildingModel(
   if (!builder) return null;
   const ctx = new BuildCtx(scene, name, along, across, height);
   builder(ctx);
+  // Слой мелких деталей: черепица, рамы, ящики. Сливается в тот же меш.
+  for (const m of buildDetailParts(scene, name, kind, along, across, height)) {
+    const mat = m.material;
+    const color = mat && "diffuseColor" in mat ? (mat as { diffuseColor: Color3 }).diffuseColor.toHexString() : "#C9B79C";
+    ctx.parts.push({ mesh: m, color, glow: false });
+  }
 
   // Части группируем по цвету: материалов меньше, и сливаем всё в один меш.
   const byColor = new Map<string, { meshes: Mesh[]; glow: boolean }>();
@@ -748,6 +903,17 @@ export function buildBuildingModel(
   root.bakeCurrentTransformIntoVertices();
   root.position.set(0, 0, 0);
   root.refreshBoundingInfo();
+
+  const icon = SIGN_ICON[kind];
+  if (icon && along >= 2) {
+    const after = root.getBoundingInfo().boundingBox;
+    const size = Math.min(0.9, along * 0.36);
+    const sign = MeshBuilder.CreatePlane(`${name}_sign`, { width: size, height: size }, scene);
+    sign.material = signMaterial(scene, icon);
+    sign.parent = root;
+    sign.position.set(0, Math.min(height * 0.55, after.maximum.y - size / 2 - 0.1), after.maximum.z + 0.04);
+    sign.isPickable = false;
+  }
   return root;
 }
 

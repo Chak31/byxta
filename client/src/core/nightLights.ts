@@ -1,9 +1,7 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { PointLight } from "@babylonjs/core/Lights/pointLight.js";
-import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { GlowLayer } from "@babylonjs/core/Layers/glowLayer.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { MAX_LIGHTS, LAMP_RADIUS } from "@buhta/shared/buildingKinds";
 
@@ -37,9 +35,8 @@ export class NightLights {
   private nightMix = 0;
   /** Камера, от которой выбираем ближайшие фонари. */
   private cameraPos = new Vector3();
-  private readonly emissive = new Map<string, StandardMaterial>();
 
-  constructor(private readonly scene: Scene) {
+  constructor(scene: Scene) {
     this.glow = new GlowLayer("nightGlow", scene, { mainTextureFixedSize: 512, blurKernelSize: 24 });
     this.glow.intensity = 0.0;
     for (let k = 0; k < MAX_LIGHTS; k++) {
@@ -51,24 +48,6 @@ export class NightLights {
       light.setEnabled(false);
       this.lamps.push(light);
     }
-  }
-
-  /** Тёплый свет окна или фонаря: emissive-материал для одного здания. */
-  glowMaterialFor(name: string): StandardMaterial {
-    let m = this.emissive.get(name);
-    if (!m) {
-      m = new StandardMaterial(`glowMat_${name}`, this.scene);
-      m.diffuseColor = new Color3(0.6, 0.5, 0.35);
-      m.specularColor = Color3.Black();
-      m.emissiveColor = new Color3(0, 0, 0);
-      this.emissive.set(name, m);
-    }
-    return m;
-  }
-
-  /** Отметить мешы, которые должны светиться ночью (окна, фонари, маяк). */
-  register(mesh: Mesh): void {
-    this.glow.addIncludedOnlyMesh(mesh);
   }
 
   /** Список точек света. Вызывается при изменении построек. */
@@ -91,9 +70,6 @@ export class NightLights {
   private applyNight(): void {
     const n = this.nightMix;
     this.glow.intensity = 0.25 + 0.75 * n;
-    for (const m of this.emissive.values()) {
-      m.emissiveColor = new Color3(0.95, 0.75, 0.35).scale(0.9 * n);
-    }
     if (n <= 0.02 || this.spots.length === 0) {
       for (const l of this.lamps) {
         l.intensity = 0;
@@ -123,7 +99,5 @@ export class NightLights {
   dispose(): void {
     for (const l of this.lamps) l.dispose();
     this.glow.dispose();
-    for (const m of this.emissive.values()) m.dispose();
-    this.emissive.clear();
   }
 }
