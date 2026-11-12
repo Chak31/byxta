@@ -36,8 +36,10 @@ function isDecorKind(kind: string): boolean {
 
 function isGated(kind: string, townhall: number | null): boolean {
   if (kind === "townhall") return true;
-  // Ратуша есть (пусть ещё строится, уровень 0) — базовые здания ставить можно.
+  // Ратуши нет — строить можно только её саму.
   if (townhall === null) return false;
+  // Ратуша в очереди (уровень 0) ничего не открывает: у склада unlockAt = 1, поэтому
+  // склад становится доступен только после того, как ратуша достроена до 1 уровня.
   return isUnlocked(kind as BuildingKind, townhall);
 }
 

@@ -105,7 +105,8 @@ const def = (
 
 export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   townhall: def("townhall", "Ратуша", { along: 3, across: 3 }, 3.2, 30, 0, "production"),
-  warehouse: def("warehouse", "Склад", { along: 2, across: 2 }, 1.8, 30, 0, "production"),
+  // Склад один и открывается только когда ратуша достроена (уровень 1), а не при заложенной.
+  warehouse: def("warehouse", "Склад", { along: 2, across: 2 }, 1.8, 30, 1, "production"),
   lighthouse: def("lighthouse", "Маяк", { along: 1, across: 1 }, 5.5, 30, 2, "scouting", {
     removable: true,
   }),

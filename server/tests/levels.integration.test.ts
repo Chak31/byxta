@@ -72,10 +72,13 @@ describe("уровни построек", () => {
     expect((await call("POST", "/me/buildings", p.token, { kind: "warehouse", anchorI: 20, anchorJ: 20, rot: 0 })).statusCode).toBe(201);
   });
 
-  it("склад ставится и пока ратуша ещё строится", async () => {
+  it("склад закрыт, пока ратуша ещё строится", async () => {
     const p = await player();
     await call("POST", "/me/buildings", p.token, { kind: "townhall", anchorI: 15, anchorJ: 15, rot: 0 });
-    expect((await call("POST", "/me/buildings", p.token, { kind: "warehouse", anchorI: 20, anchorJ: 20, rot: 0 })).statusCode).toBe(201);
+    // Склад открывается на 1 уровне ратуши, а заложенная ратуша — это уровень 0.
+    const res = await call("POST", "/me/buildings", p.token, { kind: "warehouse", anchorI: 20, anchorJ: 20, rot: 0 });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "not_unlocked" });
   });
 
   it("улучшение поднимает уровень на один", async () => {

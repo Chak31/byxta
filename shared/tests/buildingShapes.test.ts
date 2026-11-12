@@ -15,6 +15,7 @@ import {
   shapeOf,
   storageLimit,
 } from "../src/buildingKinds";
+import { researchEffects, storageLimitBonus, storageBonusPercent } from "../src/research";
 
 /*
  * Конфиг зданий: формы, лимиты, уровни, время, стоимость.
@@ -219,3 +220,34 @@ check("у пальмы цены постройки нет", Object.keys(costFor(
   check("у декора нет уровней", decor.every((k) => BUILDING_DEFS[k].maxLevel === 1));
   check("декор можно убирать", decor.every((k) => BUILDING_DEFS[k].removable));
 }
+
+// --- склад ---
+
+check("склад открывается с 1 уровня ратуши", isUnlocked("warehouse", 1) === true);
+check("при заложенной ратуше (уровень 0) склад закрыт", isUnlocked("warehouse", 0) === false);
+check("склад один", maxCountFor("warehouse", 30) === 1);
+
+// --- исследования: эффекты ---
+
+check("без исследований бонуса склада нет", storageLimitBonus(0) === 1 && storageBonusPercent(0) === 0);
+check("ступень 1 «Хранения» даёт +10%", storageBonusPercent(1) === 10);
+check("ступень 2 «Хранения» лимит не меняет", storageBonusPercent(2) === 10);
+check("ступень 3 «Хранения» даёт +15%", storageBonusPercent(3) === 25);
+check("ступень 4 «Хранения» даёт +20%", storageBonusPercent(4) === 45);
+check("все ступени «Хранения» дают +45%", storageBonusPercent(5) === 45);
+
+const noResearch = researchEffects({});
+check("без исследований все множители — 1", noResearch.shipBuildTime === 1 && noResearch.lighthouseRadius === 1 && noResearch.fleetSpeed === 1 && noResearch.repairCost === 1 && noResearch.crewProvisions === 1);
+check("без исследований слотов экипажа 0", noResearch.crewSlots === 0);
+
+const fullShip = researchEffects({ shipbuild: 5 });
+check("кораблестроение 1: −10% времени постройки", fullShip.shipBuildTime === 0.9);
+check("кораблестроение 2: +1 слот экипажа", fullShip.crewSlots === 1);
+check("кораблестроение 3: −15% стоимости ремонта", fullShip.repairCost === 0.85);
+check("кораблестроение 4: +10% скорости флотилии", fullShip.fleetSpeed === 1.1);
+
+const scouting1 = researchEffects({ scouting: 1 });
+check("разведка 1: +15% радиуса маяка", scouting1.lighthouseRadius === 1.15);
+
+const storage2 = researchEffects({ storage: 2 });
+check("хранение 2: −10% расхода провизии", storage2.crewProvisions === 0.9);

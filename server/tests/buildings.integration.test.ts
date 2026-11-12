@@ -219,13 +219,35 @@ describe("без ратуши", () => {
     expect(res.statusCode).toBe(201);
   });
 
-  it("после ратуши склад строится", async () => {
+  it("при недостроенной ратуше (уровень 0) склад отклоняется", async () => {
     const p = await player();
     await fundOnly(p);
     expect((await place(p, "townhall", 15, 15)).statusCode).toBe(201);
     await freeBuilders(p);
-    // Ратуша стоит (пусть ещё строится): базовые здания ставить можно.
+    // Ратуша заложена, но уровень 0: склад ещё закрыт, открывается только на 1 уровне.
+    const res = await place(p, "warehouse", 20, 20);
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "not_unlocked" });
+  });
+
+  it("после постройки ратуши 1 уровня склад строится", async () => {
+    const p = await player();
+    await fundOnly(p);
+    expect((await place(p, "townhall", 15, 15)).statusCode).toBe(201);
+    await freeBuilders(p);
+    await setTownhall(p, 1);
     expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
+  });
+
+  it("второй склад не ставится", async () => {
+    const p = await player();
+    await fundOnly(p);
+    await setTownhall(p, 5);
+    expect((await place(p, "warehouse", 20, 20)).statusCode).toBe(201);
+    await freeBuilders(p);
+    const res = await place(p, "warehouse", 30, 30);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "limit_reached" });
   });
 
   it("каталог без ратуши: открыта ратуша и декор", async () => {
