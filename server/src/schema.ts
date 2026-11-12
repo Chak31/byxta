@@ -135,6 +135,61 @@ export const refreshTokens = app.table(
   (t) => [index("refresh_tokens_family_idx").on(t.familyId)],
 );
 
+/**
+ * Корабли. Одна строка — один построенный корабль.
+ *
+ * Позиция у причала здесь НЕ хранится: она выводится из расстановки порта и верфи
+ * (см. shared/src/berth.ts). Так не бывает «в базе одна точка, на экране другая».
+ *
+ * status: "docked" — стоит в порту, "sailing" — в рейсе (появится в фазе 2),
+ * "repair" — в ремонте (фаза 3).
+ */
+export const ships = app.table(
+  "ships",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    islandId: text("island_id").notNull(),
+    kind: text("kind").notNull(),
+    /** Имя, которое дал игрок. null — ещё не переименован, показываем название вида. */
+    name: text("name"),
+    status: text("status").notNull().default("docked"),
+    /** Текущая прочность. В фазе 2 не тратится, но поле нужно бою. */
+    hp: integer("hp").notNull().default(100),
+    /** Сколько единиц груза в трюме. В фазе 2 начнёт заполняться. */
+    cargo: integer("cargo").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ships_user_idx").on(t.userId)],
+);
+
+/**
+ * Очередь постройки на верфи. Отдельная таблица, а не строка в ships: пока корабль
+ * строится, корабля ещё нет — есть заказ. Одна верфь держит один заказ.
+ *
+ * Время окончания — точка, а не счётчик: сервер мог быть выключен, пока шла стройка.
+ */
+export const shipBuilds = app.table(
+  "ship_builds",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Верфь, на которой идёт стройка. */
+    shipyardId: uuid("shipyard_id")
+      .notNull()
+      .references(() => buildings.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishesAt: timestamp("finishes_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("ship_builds_user_idx").on(t.userId), index("ship_builds_yard_idx").on(t.shipyardId)],
+);
+
 /** Мировые часы. Одна строка: момент начала мира и стартовое время суток. */
 export const worldClock = app.table("world_clock", {
   id: integer("id").primaryKey(),

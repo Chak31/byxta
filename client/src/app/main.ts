@@ -1,4 +1,5 @@
 import { PREVIEW_ISLANDS, getIsland } from "@buhta/shared/island";
+import type { ShipKind } from "@buhta/shared/shipKinds";
 import { storageLimitBonus } from "@buhta/shared/research";
 import { buildingWindowHtml, buildDuration, type BuildingView } from "./buildingWindow";
 import { formatGameTime } from "@buhta/shared/gametime";
@@ -842,6 +843,30 @@ interface BuildersDto {
   nextFreeAt: string | null;
 }
 
+/** Точка у причала, посчитанная сервером (`shared/berth.ts`). */
+interface DockedDto {
+  i: number;
+  j: number;
+  yaw: number;
+}
+
+/** Ответ `GET /me/ships`: флот, текущий заказ на верфи и раскладка у причала. */
+interface FleetDto {
+  ships: Array<{
+    id: string;
+    kind: string;
+    name: string | null;
+    status: "docked" | "sailing" | "repair";
+    hp: number;
+    cargo: number;
+    createdAt: string;
+  }>;
+  build: { id: string; kind: string; shipyardId: string; startedAt: string; finishesAt: string } | null;
+  limit: number;
+  berth: DockedDto | null;
+  docked: DockedDto[];
+}
+
 let currentIslandId: string | null = null;
 
 function showIsland(islandId: string): void {
@@ -918,6 +943,7 @@ function showIsland(islandId: string): void {
     selected: null,
 
     research: null,
+    fleet: null,
     buildMode: false,
     townhallLevel: 0,
     resources: {},
@@ -1392,6 +1418,19 @@ function showIsland(islandId: string): void {
       };
     });
 
+    // Флот: заказ корабля на верфи и отмена текущего заказа.
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-ship]").forEach((btn) => {
+      btn.onclick = () => {
+        if (btn.getAttribute("aria-disabled") === "true") return;
+        void buildShip(btn.dataset.ship!);
+      };
+    });
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-cancel-build]").forEach((btn) => {
+      btn.onclick = () => {
+        void cancelShipBuild(btn.dataset.cancelBuild!);
+      };
+    });
+
     bindTooltips();
 
     panelEl.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
@@ -1761,6 +1800,84 @@ function showIsland(islandId: string): void {
         <i aria-hidden="true">🔨</i>${b.total - b.used}/${b.total}
       </span>`;
   };
+
+  // --- флот: корабли у причала ---
+
+  /**
+   * Загрузить флот и расставить корабли в сцене.
+   * Точки причала считает сервер (`shared/berth.ts`): клиент их не пересчитывает,
+   * иначе корабль мог бы оказаться не там, где его видит сервер.
+   */
+  const reloadFleet = async () => {
+    try {
+      const data = await authed<FleetDto>("GET", "/me/ships");
+      panel.fleet = {
+        ships: data.ships,
+        build: data.build,
+        limit: data.limit,
+        hasShipyard: serverBuildings.some((b) => b.kind === "shipyard" && b.status === "ready"),
+        townhallLevel: townhallLevel ?? 0,
+      };
+      // Корабли ставим только те, что уже существуют: строящийся в воде не стоит.
+      scene.setShips(
+        data.ships.map((s, idx) => ({
+          id: s.id,
+          kind: s.kind as ShipKind,
+          i: data.docked[idx]?.i ?? data.berth?.i ?? 0,
+          j: data.docked[idx]?.j ?? data.berth?.j ?? 0,
+          yaw: data.docked[idx]?.yaw ?? data.berth?.yaw ?? 0,
+        })),
+      );
+      drawPanel();
+    } catch (err) {
+      console.error("reloadFleet:", err);
+    }
+  };
+
+  /** Заказать корабль. Ошибки показываем текстом, а не молчанием. */
+  const buildShip = async (kind: string) => {
+    try {
+      await authed("POST", "/me/ships", { kind });
+      await reloadPlayer();
+      await reloadFleet();
+    } catch (err) {
+      setError(shipErrorText(err));
+    }
+  };
+
+  /** Отменить заказ: вернётся половина стоимости. */
+  const cancelShipBuild = async (id: string) => {
+    try {
+      await authed("DELETE", `/me/ships/builds/${id}`);
+      await reloadPlayer();
+      await reloadFleet();
+    } catch (err) {
+      setError(shipErrorText(err));
+    }
+  };
+
+  /** Человеческий текст ошибки верфи: коды сервера игроку ничего не говорят. */
+  const shipErrorText = (err: unknown): string => {
+    if (err instanceof ApiError) {
+      const shipMessages: Record<string, string> = {
+        no_shipyard: "Нужна достроенная верфь",
+        shipyard_building: "Верфь ещё строится",
+        shipyard_busy: "Верфь занята: дождитесь окончания постройки",
+        build_not_found: "Заказ не найден, список обновлён",
+        ship_not_found: "Корабль не найден",
+        ship_not_docked: "Корабль сейчас в рейсе или ремонте",
+        bad_name: "Имя: от 1 до 32 символов",
+        unknown_kind: "Неизвестный корабль",
+      };
+      if (shipMessages[err.code]) return shipMessages[err.code]!;
+      if (err.code === "needs_townhall") return MESSAGES.needs_townhall!;
+      if (err.code === "not_unlocked") return MESSAGES.not_unlocked!;
+      if (err.code === "limit_reached") return "Достигнут лимит флота";
+      if (err.code === "not_enough_resources") return MESSAGES.not_enough_resources!;
+    }
+    return errorText(err);
+  };
+
 
   const reloadBuildings = async () => {
     try {

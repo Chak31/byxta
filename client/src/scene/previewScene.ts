@@ -30,7 +30,7 @@ import {
   type SkyOptions,
   type WaterHandle,
 } from "../core/waterSurface";
-import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
+import { makeWaves, sampleOcean, type OceanParams, type SpectrumSize, type WavePresetName } from "@buhta/shared/ocean";
 import { advanceClock, lunarDaysUntil, moonAt, sunAt } from "@buhta/shared/gametime";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents.js";
 import { cellAt, type Cell } from "@buhta/shared/build";
@@ -40,6 +40,8 @@ import { DEFENSE_RANGE } from "@buhta/shared/research";
 import { buildableSetOf, sitingProblem, SITING_TEXT, type SitingProblem } from "@buhta/shared/siting";
 import { groundHeightAt } from "../core/terrain";
 import { buildBuildingModel, setNightGlow } from "../core/buildingModels";
+import { buildShipModel } from "../core/shipModels";
+import type { ShipKind } from "@buhta/shared/shipKinds";
 import { NightLights } from "../core/nightLights";
 import type { Material } from "@babylonjs/core/Materials/material.js";
 import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js";
@@ -47,6 +49,7 @@ import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imagePro
 
 import { formatCountdown } from "@buhta/shared/duration";
 const BUILDING_PREFIX = "building_";
+const SHIP_PREFIX = "ship_";
 /**
  * Размеры меша по виду постройки: длина и ширина в клетках, высота в тех же
  * единицах. Клетка — 1 единица, поэтому размер меша равен форме минус зазор.
@@ -95,6 +98,15 @@ export class PreviewScene {
   private readonly scaffolds = new Map<string, Mesh>();
   /** Общий материал строящегося корпуса. */
   private scaffoldMat: StandardMaterial | null = null;
+  /** Корабли у причала: id -> меш. Позиция считается сервером, качка — здесь. */
+  private readonly shipMeshes = new Map<string, Mesh>();
+  /** Куда поставлен корабль и как качается. */
+  private readonly shipBobbing = new Map<string, { i: number; j: number; yaw: number; seed: number }>();
+  /** Параметры волн для качки: та же модель, что у воды. */
+  private shipWaveParams: OceanParams | null = makeWaves("choppy", 10);
+  /** Время сцены для качки, секунды. */
+  private timeSeconds = 0;
+
   /** Метки стройки над зданиями: id -> плоскость с текстурой и срок окончания. */
   private buildLabels = new Map<
     string,
@@ -414,7 +426,9 @@ export class PreviewScene {
     });
 
     this.scene.onBeforeRenderObservable.add(() => {
-      this.water?.update(performance.now() / 1000, this.camera.position);
+      this.timeSeconds = performance.now() / 1000;
+      this.water?.update(this.timeSeconds, this.camera.position);
+      this.tickShips(this.timeSeconds);
       this.nightLights?.setCamera(this.camera.position);
       this.seabedFade?.setVector3("cameraPosition", this.camera.position);
       this.tickClock();
@@ -564,6 +578,8 @@ export class PreviewScene {
     this.island = getIsland(id);
     this.buildableCache = null;
     this.clearBuildings();
+    // Корабли привязаны к берегу своего острова: на новом берегу старые точки неверны.
+    this.clearShips();
     this.applyTerrain();
     this.depthRenderer.getDepthMap().renderList = [this.terrainMesh!, this.seabed];
     this.water?.setIsland(this.island);
@@ -782,6 +798,99 @@ export class PreviewScene {
   /** Вид постройки по её id. */
   buildingKindOf(id: string): BuildingKind {
     return this.buildingKinds.get(id) ?? "townhall";
+  }
+
+  // --- корабли у причала ---
+
+  /**
+   * Поставить корабли по точкам, которые посчитал сервер (`shared/berth.ts`).
+   * Позиция приходит готовой: клиент не пересчитывает её сам, иначе корабль
+   * мог бы оказаться не там, где его считает сервер.
+   *
+   * Качка считается здесь же: высота волны берётся из той же модели океана,
+   * что и у воды (`sampleOcean`), поэтому корабль идёт по волне, а не «висит».
+   */
+  setShips(list: Array<{ id: string; kind: ShipKind; i: number; j: number; yaw: number }>) {
+    const keep = new Set(list.map((s) => s.id));
+    for (const [id, mesh] of this.shipMeshes) {
+      if (keep.has(id)) continue;
+      this.shadows.removeShadowCaster(mesh);
+      mesh.dispose();
+      this.shipMeshes.delete(id);
+      this.shipBobbing.delete(id);
+    }
+
+    for (const item of list) {
+      let mesh = this.shipMeshes.get(item.id);
+      if (!mesh) {
+        const name = `${SHIP_PREFIX}${item.id}`;
+        mesh = buildShipModel(this.scene, name, item.kind) ?? undefined;
+        if (!mesh) {
+          // Неизвестный вид: простая коробка, чтобы корабль не пропадал с экрана.
+          mesh = MeshBuilder.CreateBox(name, { width: 1.1, height: 0.55, depth: 3.4 }, this.scene);
+          const mat = new StandardMaterial(`${name}_mat`, this.scene);
+          mat.diffuseColor = Color3.FromHexString("#6b4a2f");
+          mesh.material = mat;
+        }
+        mesh.isPickable = true;
+        this.shadows.addShadowCaster(mesh);
+        this.shipMeshes.set(item.id, mesh);
+        this.shipBobbing.set(item.id, {
+          i: item.i,
+          j: item.j,
+          yaw: item.yaw,
+          seed: Math.random() * Math.PI * 2,
+        });
+        continue;
+      }
+      const b = this.shipBobbing.get(item.id);
+      if (b) {
+        b.i = item.i;
+        b.j = item.j;
+        b.yaw = item.yaw;
+      }
+    }
+    this.tickShips(this.timeSeconds);
+  }
+
+  /** Убрать все корабли: при смене острова и выходе из игры. */
+  clearShips() {
+    for (const mesh of this.shipMeshes.values()) {
+      this.shadows.removeShadowCaster(mesh);
+      mesh.dispose();
+    }
+    this.shipMeshes.clear();
+    this.shipBobbing.clear();
+  }
+
+  /**
+   * Покачивание по волнам. Проход по всем кораблям дешёвый: их единицы.
+   * Высота волны считается от мировых координат точки, поэтому два корабля рядом
+   * качаются по-разному — как на настоящей воде.
+   */
+  private tickShips(time: number) {
+    if (this.shipMeshes.size === 0) return;
+    const half = this.size / 2;
+    const params = this.shipWaveParams;
+    for (const [id, mesh] of this.shipMeshes) {
+      const b = this.shipBobbing.get(id);
+      if (!b) continue;
+      const x = b.i - half;
+      const z = b.j - half;
+      // Уровень воды над плато: корабль стоит на поверхности, а не на дне.
+      const waterY = this.plateau + 0.42;
+      let height = 0;
+      if (params) {
+        const sample = sampleOcean(params, x, z, time);
+        height = sample.height;
+      }
+      const bob = Math.sin(time * 1.1 + b.seed) * 0.035;
+      mesh.position.set(x, waterY + height + bob, z);
+      mesh.rotation.y = b.yaw;
+      // Крен и дифферент: малые углы, иначе выглядит как кораблекрушение.
+      mesh.rotation.x = Math.sin(time * 0.9 + b.seed * 1.7) * 0.035;
+      mesh.rotation.z = Math.sin(time * 1.3 + b.seed) * 0.05;
+    }
   }
 
   clearBuildings(keepSession = false) {

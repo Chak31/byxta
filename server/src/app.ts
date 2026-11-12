@@ -8,6 +8,8 @@ import { AuthError, createAuthService } from "./auth/service";
 import { registerAuthRoutes } from "./auth/routes";
 import { BuildError, createBuildService } from "./buildings";
 import { registerBuildRoutes } from "./buildRoutes";
+import { createShipService, ShipError } from "./ships";
+import { registerShipRoutes } from "./shipRoutes";
 import { createPlayerService, registerPlayerRoutes } from "./playerRoutes";
 import { makeCurrentUser } from "./currentUser";
 import { createWorldClock } from "./worldClock";
@@ -36,7 +38,7 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   });
 
   app.setErrorHandler((err: FastifyError, _req, reply) => {
-    if (err instanceof AuthError || err instanceof BuildError) {
+    if (err instanceof AuthError || err instanceof BuildError || err instanceof ShipError) {
       return reply.code(err.status).send({ error: err.code });
     }
     if (err.validation) {
@@ -61,6 +63,10 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   const build = createBuildService(db);
   registerWorldRoutes(app, { clock: createWorldClock(db), jwtSecret, allowWrite: exposeCode });
   registerBuildRoutes(app, { build, db, jwtSecret });
+
+  // Верфь и корабли (этап 1.6). Таймер стройки проверяется при каждом чтении флота.
+  const ships = createShipService(db);
+  registerShipRoutes(app, { ships, jwtSecret });
 
   // Ресурсы, магазин декора, отладочные действия. allowDevTools привязан к
   // DEV_EXPOSE_CODE: в продакшене разрушительные маршруты отвечают 403.

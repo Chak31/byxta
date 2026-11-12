@@ -4897,3 +4897,120 @@ input[type="text"]:focus {
 #ui > .bld-host.is-research > .bld:not(.bld--research) {
   translate: -100% -50%;
 }
+
+/* Вкладка «Флот»: карточки видов кораблей, текущий заказ и список кораблей.
+   Ширину карточек и цвета берём те же, что у зданий: вкладки живут в одной панели. */
+.fleet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fleet__cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Текущий заказ на верфи: заметная полоса, чтобы таймер не терялся среди карточек. */
+.fleet__build {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(57, 179, 198, 0.12);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.fleet__build-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet__build-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--sand);
+}
+
+.fleet__cancel {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 130ms ease, border-color 130ms ease;
+}
+
+.fleet__cancel:hover {
+  background: rgba(255, 143, 131, 0.18);
+  border-color: rgba(255, 143, 131, 0.5);
+}
+
+/* Список кораблей: имя слева, прочность и состояние справа. */
+.fleet__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fleet__ship {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+}
+
+.fleet__ship-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet__ship-hp {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet__ship-status {
+  color: var(--accent-hi);
+  white-space: nowrap;
+}
+
+/* Флот — вертикальный список внутри горизонтальной полосы panel__cards:
+   прокрутка своя, иначе список кораблей обрезался бы по высоте полосы. */
+.panel__cards > .fleet {
+  flex: 0 0 auto;
+  width: min(100%, 560px);
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(143, 227, 241, 0.35) transparent;
+}
+
+.panel__cards > .fleet .fleet__cards {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}

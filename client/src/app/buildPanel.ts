@@ -2,6 +2,7 @@ import { SITING_TEXT } from "@buhta/shared/siting";
 import { formatCountdown, formatDuration } from "@buhta/shared/duration";
 import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { costFor, buildSeconds } from "@buhta/shared/buildingKinds";
+import { SHIP_DEFS, shipDefOf } from "@buhta/shared/shipKinds";
 import {
   BUILDING_DEFS,
   defOf,
@@ -69,6 +70,29 @@ export interface SelectedInfo {
   isTownhall: boolean;
 }
 
+/** Корабль в списке флота. */
+export interface FleetShip {
+  id: string;
+  kind: string;
+  name: string | null;
+  status: "docked" | "sailing" | "repair";
+  hp: number;
+  cargo: number;
+}
+
+/** Что показать во вкладке «Флот». */
+export interface FleetView {
+  ships: FleetShip[];
+  /** Текущая стройка на верфи. null — верфь свободна. */
+  build: { id: string; kind: string; finishesAt: string } | null;
+  /** Сколько кораблей разрешено и сколько есть. */
+  limit: number;
+  /** Есть ли достроенная верфь: без неё заказ невозможен. */
+  hasShipyard: boolean;
+  /** Уровень ратуши: часть видов кораблей может быть закрыта. */
+  townhallLevel: number;
+}
+
 export interface PanelState {
   /** Панель развёрнута (true) или свёрнута в полоску вкладок (false). */
   open: boolean;
@@ -77,6 +101,8 @@ export interface PanelState {
   items: PanelItem[];
   /** Экран исследований: открыт ли и что в нём. null — закрыт. */
   research: ResearchView | null;
+  /** Флот: корабли, текущая стройка, лимит. null — ещё не загружен. */
+  fleet: FleetView | null;
   /** Почему призрак красный сейчас. null — можно ставить. */
   problem: import("@buhta/shared/siting").SitingProblem;
   /** Вид, взятый в руку. null — руки пусты. */
@@ -182,6 +208,112 @@ const COLLAPSE_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidd
  * Карточки магазина: декор покупается за золото.
  * Показываем, сколько уже куплено и сколько лежит в панели.
  */
+/**
+ * Вкладка «Флот»: постройка корабля и список того, что уже есть.
+ *
+ * Показываем только то, что можно проверить глазами: сколько кораблей из лимита,
+ * что строится и сколько осталось, кто стоит у причала. Готового корабля в списке
+ * ещё нет, пока идёт стройка — он появляется сам по времени.
+ */
+function fleetHtml(state: PanelState): string {
+  const f = state.fleet;
+  if (!f) return `<p class="panel__empty">Флот загружается</p>`;
+
+  const cards: string[] = [];
+
+  // Карточки видов: столько, сколько видов в конфиге. Сейчас один.
+  for (const def of SHIP_DEFS) {
+    const built = f.ships.filter((s) => s.kind === def.kind).length;
+    const building = f.build?.kind === def.kind ? 1 : 0;
+    const used = built + building;
+    const locked = f.townhallLevel < def.unlockAt;
+    const noYard = !f.hasShipyard;
+    const atLimit = used >= f.limit;
+    const busy = f.build !== null;
+    const gold = state.gold;
+    const cost = def.cost;
+    const enough = Object.entries(cost).every(([k, v]) => (state.resources[k] ?? 0) >= (v ?? 0));
+
+    const reason = locked
+      ? `Нужна ратуша ${def.unlockAt} уровня`
+      : noYard
+        ? "Нужна достроенная верфь"
+        : busy
+          ? "Верфь занята"
+          : atLimit
+            ? `Лимит флота: ${used} из ${f.limit}`
+            : !enough
+              ? "Не хватает ресурсов"
+              : "";
+    const canBuild = reason === "";
+    const cls = canBuild ? "card--available" : "card--locked";
+
+    const costText = Object.entries(cost)
+      .map(([k, v]) => `${RESOURCE_SHORT[k] ?? k} ${v}`)
+      .join(" · ");
+
+    cards.push(`<button type="button"
+        class="card ${cls}"
+        data-ship="${def.kind}"
+        data-tip="ship:${def.kind}"
+        ${canBuild ? "" : 'aria-disabled="true"'}
+        aria-label="${esc(def.name)}">
+      <span class="card__icon">${SHIP_ICON}${canBuild ? "" : LOCK_ICON}</span>
+      <span class="card__name">${esc(def.name)}</span>
+      <span class="card__meta">${used}/${f.limit}</span>
+      <span class="card__badge">${costText}</span>
+    </button>`);
+    void gold;
+  }
+
+  // Текущая стройка: полоса с остатком времени и кнопкой отмены.
+  const buildBlock = f.build
+    ? `<div class="fleet__build">
+         <span class="fleet__build-title">Строится: ${esc(shipDefOf(f.build.kind)?.name ?? f.build.kind)}</span>
+         <span class="fleet__build-time" data-build-until="${esc(f.build.finishesAt)}">${untilText(f.build.finishesAt)}</span>
+         <button type="button" class="fleet__cancel" data-cancel-build="${esc(f.build.id)}">Отменить</button>
+       </div>`
+    : "";
+
+  // Список кораблей.
+  const list =
+    f.ships.length === 0
+      ? `<p class="panel__empty">Кораблей пока нет</p>`
+      : `<ul class="fleet__list">${f.ships
+          .map((s) => {
+            const def = shipDefOf(s.kind);
+            const name = s.name ?? def?.name ?? s.kind;
+            const status = s.status === "docked" ? "в порту" : s.status === "sailing" ? "в рейсе" : "в ремонте";
+            // Прочность показываем числом: полоска на карточке мелкая и врёт при округлении.
+            const hp = def ? `${s.hp}/${def.hp}` : String(s.hp);
+            return `<li class="fleet__ship">
+              <span class="fleet__ship-name">${esc(name)}</span>
+              <span class="fleet__ship-hp">прочность ${hp}</span>
+              <span class="fleet__ship-status">${status}</span>
+            </li>`;
+          })
+          .join("")}</ul>`;
+
+  // Обёртка нужна для отступов между блоками: карточки, заказ и список — три разные полосы.
+  return `<div class="fleet">
+    <div class="fleet__cards">${cards.join("")}</div>
+    ${buildBlock}
+    ${list}
+  </div>`;
+}
+
+/** Короткие подписи ресурсов для карточек: полные названия не влезают. */
+const RESOURCE_SHORT: Record<string, string> = {
+  wood: "дер.",
+  cloth: "тк.",
+  metal: "мет.",
+  provisions: "пров.",
+  gold: "зол.",
+};
+
+/** Иконка корабля: простой силуэт парусника, чтобы не тянуть внешние картинки. */
+const SHIP_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M12 5.5 6.5 13H12z"/><path d="M12 5.5 17.5 13H12z"/><path d="M3.5 16h17l-2.6 4.5H6.1z"/></svg>`;
+
 function decorCardsHtml(state: PanelState): string {
   if (state.decor.length === 0) {
     return `<p class="panel__empty">Декор пока не завезли</p>`;
@@ -439,7 +571,9 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       ? items.length + ownedDecor.length === 0
         ? `<p class="panel__empty">В этой категории пока ничего нет</p>`
         : items.map((item) => cardHtml(item, state)).join("") + ownedDecorHtml(ownedDecor)
-      : state.tab === "shop"
+      : state.tab === "fleet"
+        ? fleetHtml(state)
+        : state.tab === "shop"
         ? decorCardsHtml(state)
         : `<p class="panel__empty">Раздел появится позже</p>`;
 
