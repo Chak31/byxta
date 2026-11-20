@@ -12,13 +12,13 @@
   },
   "dependencies": {
     "@buhta/shared": "*",
-    "@fastify/cors": "^11.4.1",
+    "@fastify/cors": "^11.4.3",
     "argon2": "^0.45.2",
-    "drizzle-orm": "^0.44.5",
+    "drizzle-orm": "^0.45.4",
     "fastify": "^5.6.0",
     "ioredis": "^5.8.0",
-    "jose": "^6.2.15",
-    "nodemailer": "^10.3.1",
+    "jose": "^6.2.17",
+    "nodemailer": "^10.6.0",
     "pg": "^8.16.3"
   },
   "devDependencies": {
