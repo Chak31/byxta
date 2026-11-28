@@ -1322,6 +1322,8 @@ function showIsland(islandId: string): void {
     panelEl.querySelector<HTMLButtonElement>('[data-act="collapse"]')?.addEventListener("click", (e) => {
       e.stopPropagation();
       panel.open = !panel.open;
+      // Развернули на «Флоте» — список мог устареть, пока панель была свёрнута.
+      if (panel.open && panel.tab === "fleet") void reloadFleet();
       syncBuildMode();
       drawPanel();
     });
@@ -1407,6 +1409,9 @@ function showIsland(islandId: string): void {
         panel.research = null;
         closeBuildingWindow();
         syncBuildMode();
+        // Флот живёт только на сервере: без запроса здесь вкладка навсегда осталась бы
+        // на «Флот загружается» — раньше его тянули лишь заказ и отмена в верфи.
+        if (tab === "fleet") void reloadFleet();
         drawPanel();
       };
     });
@@ -1804,6 +1809,13 @@ function showIsland(islandId: string): void {
   // --- флот: корабли у причала ---
 
   /**
+   * Когда закончится постройка текущего корабля (epoch ms), null — ничего не строится.
+   * По этому времени тикер перезапрашивает флот: корабль достраивает сервер, и без
+   * перезапроса он не появился бы у причала до ручной перезагрузки страницы.
+   */
+  let fleetFinishAt: number | null = null;
+
+  /**
    * Загрузить флот и расставить корабли в сцене.
    * Точки причала считает сервер (`shared/berth.ts`): клиент их не пересчитывает,
    * иначе корабль мог бы оказаться не там, где его видит сервер.
@@ -1818,6 +1830,8 @@ function showIsland(islandId: string): void {
         hasShipyard: serverBuildings.some((b) => b.kind === "shipyard" && b.status === "ready"),
         townhallLevel: townhallLevel ?? 0,
       };
+      fleetFinishAt = data.build ? new Date(data.build.finishesAt).getTime() : null;
+      panel.fleetError = null;
       // Корабли ставим только те, что уже существуют: строящийся в воде не стоит.
       scene.setShips(
         data.ships.map((s, idx) => ({
@@ -1831,6 +1845,9 @@ function showIsland(islandId: string): void {
       drawPanel();
     } catch (err) {
       console.error("reloadFleet:", err);
+      // Молчаливый сбой оставлял вкладку на «Флот загружается» навсегда — говорим прямо.
+      panel.fleetError = "не удалось получить данные с сервера";
+      drawPanel();
     }
   };
 
@@ -2290,12 +2307,23 @@ function showIsland(islandId: string): void {
       void reloadPlayer();
       return;
     }
+    // Корабль достроился — перезапрашиваем флот: сервер уже поставил его у причала,
+    // но клиент узнал бы об этом только после ручной перезагрузки страницы.
+    if (fleetFinishAt !== null && Date.now() >= fleetFinishAt) {
+      fleetFinishAt = null;
+      void reloadPlayer();
+      void reloadFleet();
+      return;
+    }
     // Тикают только тексты таймеров: полная перерисовка сбивала бы прокрутку.
     if (panel.building || panel.noBuilders) {
       // Обновляем только строку таймера в подвале: полная перерисовка сбивала бы прокрутку.
       const timer = panelEl.querySelector<HTMLElement>(".panel__building, .panel__warn");
       if (timer && panel.building) timer.textContent = `строится: ${panel.building.name} · ${untilText(panel.building.finishesAt)}`;
     }
+    // Отсчёт в карточке верфи: время берём из атрибута, чтобы не перерисовывать панель целиком.
+    const shipTimer = panelEl.querySelector<HTMLElement>("[data-build-until]");
+    if (shipTimer?.dataset.buildUntil) shipTimer.textContent = untilText(shipTimer.dataset.buildUntil);
   }, 1000);
   window.addEventListener("beforeunload", () => window.clearInterval(worldTimer));
 

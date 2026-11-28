@@ -103,6 +103,8 @@ export interface PanelState {
   research: ResearchView | null;
   /** Флот: корабли, текущая стройка, лимит. null — ещё не загружен. */
   fleet: FleetView | null;
+  /** Почему флот не загрузился. null — ошибки нет. Без этого вкладка висела бы на «загружается». */
+  fleetError?: string | null;
   /** Почему призрак красный сейчас. null — можно ставить. */
   problem: import("@buhta/shared/siting").SitingProblem;
   /** Вид, взятый в руку. null — руки пусты. */
@@ -217,7 +219,11 @@ const COLLAPSE_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidd
  */
 function fleetHtml(state: PanelState): string {
   const f = state.fleet;
-  if (!f) return `<p class="panel__empty">Флот загружается</p>`;
+  if (!f) {
+    return state.fleetError
+      ? `<p class="panel__empty">Флот не загрузился: ${esc(state.fleetError)}</p>`
+      : `<p class="panel__empty">Флот загружается</p>`;
+  }
 
   const cards: string[] = [];
 

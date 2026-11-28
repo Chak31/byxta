@@ -55,6 +55,13 @@ describe("вкладка «Флот»", () => {
     expect(el.innerHTML).toContain("Флот");
   });
 
+  it("сбой запроса не выглядит как вечная загрузка", () => {
+    const el = host();
+    renderPanel(el, base({ fleet: null, fleetError: "не удалось получить данные с сервера" }));
+    expect(el.innerHTML).not.toContain("Флот загружается");
+    expect(el.innerHTML).toContain("не удалось получить данные");
+  });
+
   it("карточка шлюпа кликабельна, когда всё готово", () => {
     const el = host();
     renderPanel(
