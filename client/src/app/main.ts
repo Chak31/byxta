@@ -1386,6 +1386,11 @@ function showIsland(islandId: string): void {
       };
     });
 
+    panelEl.querySelector<HTMLButtonElement>("[data-fleet-retry]")?.addEventListener("click", () => {
+      panel.fleetError = null;
+      void reloadFleet();
+    });
+
     panelEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
       btn.onclick = () => {
         const tab = btn.dataset.tab as PanelTab;
@@ -1820,9 +1825,28 @@ function showIsland(islandId: string): void {
    * Точки причала считает сервер (`shared/berth.ts`): клиент их не пересчитывает,
    * иначе корабль мог бы оказаться не там, где его видит сервер.
    */
+  let fleetLoading = false;
+  const FLEET_TIMEOUT_MS = 8000;
+  /** Запрос не должен висеть вечно: по таймауту вкладка покажет ошибку с кнопкой «Повторить». */
+  const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error("timeout")), ms);
+      p.then(
+        (v) => {
+          window.clearTimeout(timer);
+          resolve(v);
+        },
+        (e) => {
+          window.clearTimeout(timer);
+          reject(e);
+        },
+      );
+    });
+
   const reloadFleet = async () => {
+    fleetLoading = true;
     try {
-      const data = await authed<FleetDto>("GET", "/me/ships");
+      const data = await withTimeout(authed<FleetDto>("GET", "/me/ships"), FLEET_TIMEOUT_MS);
       panel.fleet = {
         ships: data.ships,
         build: data.build,
@@ -1845,9 +1869,12 @@ function showIsland(islandId: string): void {
       drawPanel();
     } catch (err) {
       console.error("reloadFleet:", err);
+      const timedOut = err instanceof Error && err.message === "timeout";
       // Молчаливый сбой оставлял вкладку на «Флот загружается» навсегда — говорим прямо.
-      panel.fleetError = "не удалось получить данные с сервера";
+      panel.fleetError = timedOut ? "сервер не ответил за 8 секунд" : "не удалось получить данные с сервера";
       drawPanel();
+    } finally {
+      fleetLoading = false;
     }
   };
 
@@ -2296,11 +2323,19 @@ function showIsland(islandId: string): void {
   // а ратуша не видна и не нажимается.
   void reloadBuildings();
   void reloadPlayer();
+  // Флот грузим сразу: корабли должны стоять у причала и без открытой вкладки,
+  // а срок окончания постройки — попасть в таймер, иначе корабль не появится сам.
+  // После списка зданий: флагу «есть верфь» нужны уже загруженные здания.
+  void reloadBuildings().finally(() => reloadFleet());
 
   // Таймеры стройки: раз в секунду перерисовываем подсказку и подвал,
   // а когда стройка заканчивается — перечитываем постройки с сервера.
   let nextFinishAt: number | null = null;
   window.setInterval(() => {
+    // Вкладка «Флот» открыта, а данных нет и запроса нет (например, панель открыли не через клик по вкладке) — грузим.
+    if (panel.open && panel.tab === "fleet" && !panel.fleet && !panel.fleetError && !fleetLoading) {
+      void reloadFleet();
+    }
     if (nextFinishAt !== null && Date.now() >= nextFinishAt) {
       nextFinishAt = null;
       void reloadBuildings();

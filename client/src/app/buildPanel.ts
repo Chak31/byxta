@@ -221,7 +221,8 @@ function fleetHtml(state: PanelState): string {
   const f = state.fleet;
   if (!f) {
     return state.fleetError
-      ? `<p class="panel__empty">Флот не загрузился: ${esc(state.fleetError)}</p>`
+      ? `<p class="panel__empty">Флот не загрузился: ${esc(state.fleetError)}</p>
+        <button type="button" class="fleet__cancel" data-fleet-retry="1">Повторить</button>`
       : `<p class="panel__empty">Флот загружается</p>`;
   }
 

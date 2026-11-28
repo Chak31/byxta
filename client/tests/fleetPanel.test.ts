@@ -119,4 +119,10 @@ describe("вкладка «Флот»", () => {
     expect(el.innerHTML).toContain("прочность 100/100");
     expect(el.innerHTML).toContain("в порту");
   });
+
+  it("ошибка загрузки даёт кнопку повтора", () => {
+    const el = host();
+    renderPanel(el, base({ fleet: null, fleetError: "сервер не ответил за 8 секунд" }));
+    expect(el.innerHTML).toContain("data-fleet-retry");
+  });
 });
