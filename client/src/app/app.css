@@ -4900,6 +4900,21 @@ input[type="text"]:focus {
 
 /* Вкладка «Флот»: карточки видов кораблей, текущий заказ и список кораблей.
    Ширину карточек и цвета берём те же, что у зданий: вкладки живут в одной панели. */
+/* «Флот» и другие вертикальные разделы: не лента в один ряд, а обычный блок с прокруткой вниз. */
+.panel__cards--stack {
+  display: block;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-top: 4px;
+}
+
+/* .panel__empty рассчитан на ленту (flex: 1 0 100%): в блоке он растягивался по высоте
+   и вылезал за панель. Здесь ему нужна только строчка по центру. */
+.panel__cards--stack .panel__empty {
+  margin: 10px 0;
+  padding: 10px 0;
+}
+
 .fleet {
   display: flex;
   flex-direction: column;
@@ -4996,21 +5011,22 @@ input[type="text"]:focus {
   white-space: nowrap;
 }
 
-/* Флот — вертикальный список внутри горизонтальной полосы panel__cards:
-   прокрутка своя, иначе список кораблей обрезался бы по высоте полосы. */
-.panel__cards > .fleet {
-  flex: 0 0 auto;
-  width: min(100%, 560px);
-  max-height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(143, 227, 241, 0.35) transparent;
+/* Флот — вертикальный раздел на всю ширину панели, а не узкая колонка внутри
+   горизонтальной ленты: раньше он был зажат в 560px и справа оставалось пустое поле,
+   а прокрутка шла внутри него самого. Прокрутка — у panel__cards--stack, одна на раздел. */
+.panel__cards--stack > .fleet {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
 }
 
-.panel__cards > .fleet .fleet__cards {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding-bottom: 4px;
+/* Карточки видов переносятся строками по ширине панели: вбок прокручивается только лента «Строить». */
+.panel__cards--stack > .fleet .fleet__cards {
+  flex-wrap: wrap;
+}
+
+/* Высота карточки в ленте берётся от строки панели; в блоке строки нет — задаём явно. */
+.panel__cards--stack > .fleet .card {
+  height: 88px;
 }

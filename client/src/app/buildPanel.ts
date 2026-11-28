@@ -597,6 +597,10 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   // Выход из строительства — отдельная капсула над панелью (рисуется снаружи панели).
   const doneButton = "";
 
+  // «Флот» — вертикальный блок, а не лента карточек в один ряд: в .panel__cards карточки
+  // стоят строкой с nowrap, и блок флота там сжимался до 16px высотой.
+  const stack = state.tab === "fleet" ? " panel__cards--stack" : "";
+
   // Состояние панели берётся из модели: перерисовка не должна его сбрасывать.
   container.dataset.state = state.open ? "open" : "collapsed";
 
@@ -612,7 +616,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
       <div class="panel__tabs">${tabs}</div>
       ${cats}
     </div>
-    <div class="panel__cards" data-cards>${cards}</div>
+    <div class="panel__cards${stack}" data-cards>${cards}</div>
     <div class="panel__foot">
       ${builderHint}
       ${buildingHint}
