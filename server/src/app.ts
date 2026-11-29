@@ -10,6 +10,8 @@ import { BuildError, createBuildService } from "./buildings";
 import { registerBuildRoutes } from "./buildRoutes";
 import { createShipService, ShipError } from "./ships";
 import { registerShipRoutes } from "./shipRoutes";
+import { ContractError, createContractService } from "./contracts";
+import { registerContractRoutes } from "./contractRoutes";
 import { createPlayerService, registerPlayerRoutes } from "./playerRoutes";
 import { makeCurrentUser } from "./currentUser";
 import { createWorldClock } from "./worldClock";
@@ -38,7 +40,12 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   });
 
   app.setErrorHandler((err: FastifyError, _req, reply) => {
-    if (err instanceof AuthError || err instanceof BuildError || err instanceof ShipError) {
+    if (
+      err instanceof AuthError ||
+      err instanceof BuildError ||
+      err instanceof ShipError ||
+      err instanceof ContractError
+    ) {
       return reply.code(err.status).send({ error: err.code });
     }
     if (err.validation) {
@@ -67,6 +74,11 @@ export function buildApp({ db, redis, mailer, jwtSecret, exposeCode, webOrigin }
   // Верфь и корабли (этап 1.6). Таймер стройки проверяется при каждом чтении флота.
   const ships = createShipService(db);
   registerShipRoutes(app, { ships, jwtSecret });
+
+  // Контракты (этап 1.7): что просят сделать и что за это дают. Выполнение считается
+  // по постройкам и кораблям, награда выдаётся один раз.
+  const contracts = createContractService(db);
+  registerContractRoutes(app, { contracts, jwtSecret });
 
   // Ресурсы, магазин декора, отладочные действия. allowDevTools привязан к
   // DEV_EXPOSE_CODE: в продакшене разрушительные маршруты отвечают 403.

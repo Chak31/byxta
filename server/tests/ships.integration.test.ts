@@ -7,7 +7,7 @@ import { buildApp } from "../src/app";
 import { createDb } from "../src/db";
 import { loadConfig } from "../src/config";
 import type { Mailer } from "../src/mailer";
-import { buildings, resources, shipBuilds, ships } from "../src/schema";
+import { buildings, resources, shipBuilds, ships, users } from "../src/schema";
 
 /*
  * Верфь и корабли через HTTP и настоящую базу.
@@ -74,7 +74,12 @@ async function player(): Promise<Player> {
   const token = (verify.json() as { accessToken: string }).accessToken;
   await call("PUT", "/me/island", token, { islandId: "classic" });
   const me = await call("GET", "/auth/me", token);
-  return { token, userId: (me.json() as { id: string }).id };
+  const userId = (me.json() as { id: string }).id;
+  // Стартовый шлюп (этап 1.7) проверяет contracts.integration.test.ts. Здесь убираем его,
+  // чтобы тесты очереди и лимита считали флот от пустого места, как и задумано.
+  await db.delete(ships).where(eq(ships.userId, userId));
+  await db.update(users).set({ starterShipId: null }).where(eq(users.id, userId));
+  return { token, userId };
 }
 
 /** Ратуша нужного уровня, минуя таймеры. */

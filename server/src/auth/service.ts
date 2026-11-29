@@ -5,7 +5,9 @@ import type { Redis } from "ioredis";
 import type { Db } from "../db";
 import type { Mailer } from "../mailer";
 import { countWithin, takeSlot } from "../ratelimit";
-import { builders, emailCodes, passwordResets, refreshTokens, resources, users } from "../schema";
+import { builders, emailCodes, passwordResets, refreshTokens, resources, ships, users } from "../schema";
+import type { Resource } from "@buhta/shared/buildingKinds";
+import { islandStartBonus } from "@buhta/shared/contracts";
 import {
   ACCESS_TTL_SECONDS,
   REFRESH_TTL_SECONDS,
@@ -74,6 +76,37 @@ export const STARTING_RESOURCES = {
 } as const;
 
 export const STARTING_BUILDERS = 3;
+
+/**
+ * Стартовый набор при выборе острова (этап 1.7): один шлюп бесплатно и бонус острова
+ * к ресурсам. Один раз на игрока — отметка `starter_granted_at` ставится условным
+ * UPDATE внутри транзакции, поэтому двойной клик или повторный запрос ничего не выдаст.
+ *
+ * Корабль кладём в ту же транзакцию, что и награду: иначе при сбое игрок остался бы
+ * с отметкой «выдано», но без шлюпа.
+ */
+export async function grantStarterKit(db: Db, userId: string, islandId: string): Promise<void> {
+  const shipId = randomUUID();
+  await db.transaction(async (tx) => {
+    const marked = await tx
+      .update(users)
+      .set({ starterGrantedAt: new Date(), starterShipId: shipId })
+      .where(and(eq(users.id, userId), isNull(users.starterGrantedAt)))
+      .returning({ id: users.id });
+    if (marked.length === 0) return;
+
+    await tx.insert(ships).values({ id: shipId, userId, islandId, kind: "sloop" });
+
+    const patch: Record<string, unknown> = {};
+    for (const [key, amount] of Object.entries(islandStartBonus(islandId))) {
+      if (!amount) continue;
+      patch[key] = sql`${resources[key as Resource]} + ${amount}`;
+    }
+    if (Object.keys(patch).length > 0) {
+      await tx.update(resources).set(patch).where(eq(resources.userId, userId));
+    }
+  });
+}
 
 /** Создать строки ресурсов и строителей. Повторный вызов ничего не ломает. */
 export async function createPlayerState(db: Db, userId: string): Promise<void> {
@@ -304,6 +337,9 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
         .where(and(eq(users.id, userId), isNull(users.islandId)))
         .returning({ id: users.id });
       if (updated.length === 0) throw new AuthError(409, "island_already_chosen");
+      // Остров выбран — выдаём стартовый набор: шлюп и бонус острова к ресурсам.
+      // Внутри учёта один раз: повторный выбор невозможен, но защита не помешает.
+      await grantStarterKit(db, userId, islandId);
     },
   };
 }

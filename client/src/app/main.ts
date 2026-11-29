@@ -867,6 +867,21 @@ interface FleetDto {
   docked: DockedDto[];
 }
 
+/** Ответ `GET /me/contracts`: что выполнено и что можно забрать. Считает сервер. */
+interface ContractsDto {
+  contracts: Array<{
+    kind: string;
+    title: string;
+    about: string;
+    goal: string;
+    reward: Record<string, number>;
+    done: boolean;
+    claimed: boolean;
+    claimable: boolean;
+  }>;
+  daily: { title: string; about: string; lockedReason: string };
+}
+
 let currentIslandId: string | null = null;
 
 function showIsland(islandId: string): void {
@@ -944,6 +959,7 @@ function showIsland(islandId: string): void {
 
     research: null,
     fleet: null,
+    contracts: null,
     buildMode: false,
     townhallLevel: 0,
     resources: {},
@@ -1391,6 +1407,18 @@ function showIsland(islandId: string): void {
       void reloadFleet();
     });
 
+    panelEl.querySelector<HTMLButtonElement>("[data-contracts-retry]")?.addEventListener("click", () => {
+      panel.contractsError = null;
+      void reloadContracts();
+    });
+
+    // «Забрать» награду: подтверждение не нужно — это подарок, а не трата.
+    panelEl.querySelectorAll<HTMLButtonElement>("[data-contract]").forEach((btn) => {
+      btn.onclick = () => {
+        void claimContract(btn.dataset.contract!);
+      };
+    });
+
     panelEl.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
       btn.onclick = () => {
         const tab = btn.dataset.tab as PanelTab;
@@ -1417,6 +1445,7 @@ function showIsland(islandId: string): void {
         // Флот живёт только на сервере: без запроса здесь вкладка навсегда осталась бы
         // на «Флот загружается» — раньше его тянули лишь заказ и отмена в верфи.
         if (tab === "fleet") void reloadFleet();
+        if (tab === "contracts") void reloadContracts();
         drawPanel();
       };
     });
@@ -1826,6 +1855,7 @@ function showIsland(islandId: string): void {
    * иначе корабль мог бы оказаться не там, где его видит сервер.
    */
   let fleetLoading = false;
+  let contractsLoading = false;
   const FLEET_TIMEOUT_MS = 8000;
   /** Запрос не должен висеть вечно: по таймауту вкладка покажет ошибку с кнопкой «Повторить». */
   const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
@@ -1857,15 +1887,16 @@ function showIsland(islandId: string): void {
       fleetFinishAt = data.build ? new Date(data.build.finishesAt).getTime() : null;
       panel.fleetError = null;
       // Корабли ставим только те, что уже существуют: строящийся в воде не стоит.
-      scene.setShips(
-        data.ships.map((s, idx) => ({
-          id: s.id,
-          kind: s.kind as ShipKind,
-          i: data.docked[idx]?.i ?? data.berth?.i ?? 0,
-          j: data.docked[idx]?.j ?? data.berth?.j ?? 0,
-          yaw: data.docked[idx]?.yaw ?? data.berth?.yaw ?? 0,
-        })),
-      );
+      // Позиции считает сервер (`shared/berth.ts`). Пока причала нет (ни порта, ни верфи),
+      // ставить корабль в угол карты нельзя: он висел бы в пустой воде на краю. Просто не рисуем —
+      // в списке флота корабль при этом остаётся и команды отдаёт.
+      const placed = data.ships
+        .map((s, idx) => {
+          const at = data.docked[idx] ?? data.berth;
+          return at ? { id: s.id, kind: s.kind as ShipKind, i: at.i, j: at.j, yaw: at.yaw } : null;
+        })
+        .filter((p): p is { id: string; kind: ShipKind; i: number; j: number; yaw: number } => p !== null);
+      scene.setShips(placed);
       drawPanel();
     } catch (err) {
       console.error("reloadFleet:", err);
@@ -1875,6 +1906,58 @@ function showIsland(islandId: string): void {
       drawPanel();
     } finally {
       fleetLoading = false;
+    }
+  };
+
+  /**
+   * Контракты грузим отдельным запросом: это состояние мира (постройки, корабли), а не
+   * то, что клиент может посчитать сам. Ошибка видна во вкладке, а не в консоли.
+   */
+  const reloadContracts = async () => {
+    contractsLoading = true;
+    try {
+      const data = await withTimeout(authed<ContractsDto>("GET", "/me/contracts"), FLEET_TIMEOUT_MS);
+      panel.contracts = { contracts: data.contracts, daily: data.daily };
+      panel.contractsError = null;
+      drawPanel();
+    } catch (err) {
+      console.error("reloadContracts:", err);
+      const timedOut = err instanceof Error && err.message === "timeout";
+      panel.contractsError = timedOut ? "сервер не ответил за 8 секунд" : "не удалось получить данные с сервера";
+      drawPanel();
+    } finally {
+      contractsLoading = false;
+    }
+  };
+
+  /** Человеческий текст отказа по контракту: коды сервера игроку ничего не говорят. */
+  const contractErrorText = (err: unknown): string => {
+    if (err instanceof ApiError) {
+      const messages: Record<string, string> = {
+        not_done: "Контракт ещё не выполнен",
+        already_claimed: "Награда уже получена",
+        unknown_contract: "Такого контракта нет",
+        contract_not_found: "Контракт не найден, откройте вкладку заново",
+      };
+      if (messages[err.code]) return messages[err.code]!;
+    }
+    return errorText(err);
+  };
+
+  /**
+   * Забрать награду. Ресурсы и состояние перечитываем с сервера: считать прибавку
+   * на клиенте — значит показывать цифру, которую сервер не подтверждал.
+   */
+  const claimContract = async (kind: string) => {
+    try {
+      await authed("POST", `/me/contracts/${encodeURIComponent(kind)}/claim`);
+      await reloadPlayer();
+      await reloadContracts();
+    } catch (err) {
+      console.error("claimContract:", err);
+      setError(contractErrorText(err));
+      // Отказ по делу («уже получено», «ещё не выполнен») значит, что наше состояние устарело.
+      await reloadContracts();
     }
   };
 
@@ -2335,6 +2418,9 @@ function showIsland(islandId: string): void {
     // Вкладка «Флот» открыта, а данных нет и запроса нет (например, панель открыли не через клик по вкладке) — грузим.
     if (panel.open && panel.tab === "fleet" && !panel.fleet && !panel.fleetError && !fleetLoading) {
       void reloadFleet();
+    }
+    if (panel.open && panel.tab === "contracts" && !panel.contracts && !panel.contractsError && !contractsLoading) {
+      void reloadContracts();
     }
     if (nextFinishAt !== null && Date.now() >= nextFinishAt) {
       nextFinishAt = null;

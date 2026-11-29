@@ -71,6 +71,13 @@
       "when": 1794100003000,
       "tag": "0009_ships",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794100004000,
+      "tag": "0010_contracts",
+      "breakpoints": true
     }
   ]
 }

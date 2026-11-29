@@ -2,7 +2,7 @@ import { SITING_TEXT } from "@buhta/shared/siting";
 import { formatCountdown, formatDuration } from "@buhta/shared/duration";
 import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { costFor, buildSeconds } from "@buhta/shared/buildingKinds";
-import { SHIP_DEFS, shipDefOf } from "@buhta/shared/shipKinds";
+import { SHIP_DEFS, shipBuildSeconds, shipDefOf } from "@buhta/shared/shipKinds";
 import {
   BUILDING_DEFS,
   defOf,
@@ -93,6 +93,28 @@ export interface FleetView {
   townhallLevel: number;
 }
 
+/**
+ * Контракт в списке. Выполнение и «награда забрана» считает сервер: клиент ничего
+ * не додумывает, иначе кнопка «Забрать» появлялась бы там, где сервер откажет.
+ */
+export interface ContractCard {
+  kind: string;
+  title: string;
+  about: string;
+  goal: string;
+  reward: Record<string, number>;
+  done: boolean;
+  claimed: boolean;
+  claimable: boolean;
+}
+
+/** Что показать во вкладке «Контракты». */
+export interface ContractsView {
+  contracts: ContractCard[];
+  /** Ежедневное поручение: пока заглушка, но игрок должен видеть, что оно будет. */
+  daily: { title: string; about: string; lockedReason: string };
+}
+
 export interface PanelState {
   /** Панель развёрнута (true) или свёрнута в полоску вкладок (false). */
   open: boolean;
@@ -105,6 +127,10 @@ export interface PanelState {
   fleet: FleetView | null;
   /** Почему флот не загрузился. null — ошибки нет. Без этого вкладка висела бы на «загружается». */
   fleetError?: string | null;
+  /** Контракты: что выполнено и что можно забрать. null — ещё не загружены. */
+  contracts: ContractsView | null;
+  /** Почему контракты не загрузились. null — ошибки нет. */
+  contractsError?: string | null;
   /** Почему призрак красный сейчас. null — можно ставить. */
   problem: import("@buhta/shared/siting").SitingProblem;
   /** Вид, взятый в руку. null — руки пусты. */
@@ -217,6 +243,59 @@ const COLLAPSE_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidd
  * что строится и сколько осталось, кто стоит у причала. Готового корабля в списке
  * ещё нет, пока идёт стройка — он появляется сам по времени.
  */
+/** Награда одной строкой: «120 дерево · 60 золото». */
+function rewardText(reward: Record<string, number>): string {
+  return Object.entries(reward)
+    .filter(([, v]) => v > 0)
+    .map(([k, v]) => `${v} ${RES_LABEL[k] ?? k}`)
+    .join(" · ");
+}
+
+/**
+ * Вкладка «Контракты»: три стартовых задания и заглушка ежедневного.
+ *
+ * Статус берётся только из состояния, которое посчитал сервер. Клиент не сравнивает
+ * постройки с целями сам — иначе после сноса здания кнопка «Забрать» осталась бы висеть.
+ */
+function contractsHtml(state: PanelState): string {
+  const c = state.contracts;
+  if (!c) {
+    return state.contractsError
+      ? `<p class="panel__empty">Контракты не загрузились: ${esc(state.contractsError)}</p>
+        <button type="button" class="fleet__cancel" data-contracts-retry="1">Повторить</button>`
+      : `<p class="panel__empty">Контракты загружаются</p>`;
+  }
+
+  const cards = c.contracts
+    .map((k) => {
+      const cls = k.claimed ? "contract contract--claimed" : k.done ? "contract contract--done" : "contract";
+      const status = k.claimed ? "получено" : k.done ? "выполнено" : "не выполнено";
+      const footer = k.claimable
+        ? `<button type="button" class="contract__claim" data-contract="${esc(k.kind)}">Забрать</button>`
+        : k.claimed
+          ? `<span class="contract__flag">награда получена</span>`
+          : `<span class="contract__flag">${esc(k.goal)}</span>`;
+      return `<article class="${cls}">
+        <div class="contract__head"><span class="contract__title">${esc(k.title)}</span>
+          <span class="contract__status">${status}</span></div>
+        <p class="contract__about">${esc(k.about)}</p>
+        <p class="contract__goal">цель: ${esc(k.goal)}</p>
+        <p class="contract__reward">награда: <b>${esc(rewardText(k.reward))}</b></p>
+        ${footer}
+      </article>`;
+    })
+    .join("");
+
+  const daily = `<article class="contract contract--locked">
+      <div class="contract__head"><span class="contract__title">${esc(c.daily.title)}</span>
+        <span class="contract__status">закрыто</span></div>
+      <p class="contract__about">${esc(c.daily.about)}</p>
+      <span class="contract__flag">${esc(c.daily.lockedReason)}</span>
+    </article>`;
+
+  return cards + daily;
+}
+
 function fleetHtml(state: PanelState): string {
   const f = state.fleet;
   if (!f) {
@@ -237,7 +316,6 @@ function fleetHtml(state: PanelState): string {
     const noYard = !f.hasShipyard;
     const atLimit = used >= f.limit;
     const busy = f.build !== null;
-    const gold = state.gold;
     const cost = def.cost;
     const enough = Object.entries(cost).every(([k, v]) => (state.resources[k] ?? 0) >= (v ?? 0));
 
@@ -253,30 +331,45 @@ function fleetHtml(state: PanelState): string {
               ? "Не хватает ресурсов"
               : "";
     const canBuild = reason === "";
-    const cls = canBuild ? "card--available" : "card--locked";
 
-    const costText = Object.entries(cost)
-      .map(([k, v]) => `${RESOURCE_SHORT[k] ?? k} ${v}`)
-      .join(" · ");
+    // Стоимость — плашками по ресурсам: чего не хватает, видно сразу, без наведения.
+    const costChips = Object.entries(cost)
+      .map(([k, v]) => {
+        const lack = (state.resources[k] ?? 0) < v;
+        return `<span class="shipcard__res${lack ? " is-lack" : ""}">${esc(RESOURCE_SHORT[k] ?? k)} ${v}</span>`;
+      })
+      .join("");
+    const buildTime = formatDuration(shipBuildSeconds(def.kind));
 
     cards.push(`<button type="button"
-        class="card ${cls}"
+        class="shipcard ${canBuild ? "shipcard--ok" : "shipcard--off"}"
         data-ship="${def.kind}"
         data-tip="ship:${def.kind}"
         ${canBuild ? "" : 'aria-disabled="true"'}
         aria-label="${esc(def.name)}">
-      <span class="card__icon">${SHIP_ICON}${canBuild ? "" : LOCK_ICON}</span>
-      <span class="card__name">${esc(def.name)}</span>
-      <span class="card__meta">${used}/${f.limit}</span>
-      <span class="card__badge">${costText}</span>
+      <span class="shipcard__art">${SHIP_ICON}</span>
+      <span class="shipcard__body">
+        <span class="shipcard__head">
+          <span class="shipcard__name">${esc(def.name)}</span>
+          <span class="shipcard__count">${used} / ${f.limit}</span>
+        </span>
+        <span class="shipcard__about">${esc(def.about)}</span>
+        <span class="shipcard__cost">${costChips}<span class="shipcard__time">${buildTime}</span></span>
+        <span class="shipcard__foot">${
+          canBuild
+            ? `<span class="shipcard__go">Заказать</span>`
+            : `<span class="shipcard__why">${esc(reason)}</span>`
+        }</span>
+      </span>
     </button>`);
-    void gold;
   }
 
-  // Текущая стройка: полоса с остатком времени и кнопкой отмены.
+  // Текущая стройка: что строят, сколько осталось и кнопка отмены. Процента нет:
+  // сервер не отдаёт время старта, а рисовать догадку хуже, чем ничего.
   const buildBlock = f.build
     ? `<div class="fleet__build">
-         <span class="fleet__build-title">Строится: ${esc(shipDefOf(f.build.kind)?.name ?? f.build.kind)}</span>
+         <span class="fleet__build-dot" aria-hidden="true"></span>
+         <span class="fleet__build-title">Верфь строит «${esc(shipDefOf(f.build.kind)?.name ?? f.build.kind)}»</span>
          <span class="fleet__build-time" data-build-until="${esc(f.build.finishesAt)}">${untilText(f.build.finishesAt)}</span>
          <button type="button" class="fleet__cancel" data-cancel-build="${esc(f.build.id)}">Отменить</button>
        </div>`
@@ -285,7 +378,11 @@ function fleetHtml(state: PanelState): string {
   // Список кораблей.
   const list =
     f.ships.length === 0
-      ? `<p class="panel__empty">Кораблей пока нет</p>`
+      ? `<div class="fleet__empty">
+           ${ANCHOR_ICON}
+           <p class="fleet__empty-title">У причала пусто</p>
+           <p class="fleet__empty-note">Закажите корабль на верфи — готовый шлюп встанет здесь сам.</p>
+         </div>`
       : `<ul class="fleet__list">${f.ships
           .map((s) => {
             const def = shipDefOf(s.kind);
@@ -294,18 +391,34 @@ function fleetHtml(state: PanelState): string {
             // Прочность показываем числом: полоска на карточке мелкая и врёт при округлении.
             const hp = def ? `${s.hp}/${def.hp}` : String(s.hp);
             return `<li class="fleet__ship">
-              <span class="fleet__ship-name">${esc(name)}</span>
-              <span class="fleet__ship-hp">прочность ${hp}</span>
-              <span class="fleet__ship-status">${status}</span>
+              <span class="fleet__ship-art">${SHIP_ICON}</span>
+              <span class="fleet__ship-body">
+                <span class="fleet__ship-name">${esc(name)}</span>
+                <span class="fleet__ship-hp">прочность ${hp}</span>
+              </span>
+              <span class="fleet__ship-status is-${esc(s.status)}">${status}</span>
             </li>`;
           })
           .join("")}</ul>`;
 
-  // Обёртка нужна для отступов между блоками: карточки, заказ и список — три разные полосы.
+  // Два столбца: слева верфь (что можно заказать), справа причал (что уже есть).
+  // Панель широкая — узкая колонка карточек читалась как обрезанная.
   return `<div class="fleet">
-    <div class="fleet__cards">${cards.join("")}</div>
-    ${buildBlock}
-    ${list}
+    <section class="fleet__col">
+      <header class="fleet__head">
+        <h3 class="fleet__title">Верфь</h3>
+        <span class="fleet__chip">флот ${f.ships.length} / ${f.limit}</span>
+      </header>
+      <div class="fleet__cards">${cards.join("")}</div>
+      ${buildBlock}
+    </section>
+    <section class="fleet__col fleet__col--harbor">
+      <header class="fleet__head">
+        <h3 class="fleet__title">У причала</h3>
+        <span class="fleet__chip">${f.ships.length}</span>
+      </header>
+      ${list}
+    </section>
   </div>`;
 }
 
@@ -320,6 +433,9 @@ const RESOURCE_SHORT: Record<string, string> = {
 
 /** Иконка корабля: простой силуэт парусника, чтобы не тянуть внешние картинки. */
 const SHIP_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="M12 5.5 6.5 13H12z"/><path d="M12 5.5 17.5 13H12z"/><path d="M3.5 16h17l-2.6 4.5H6.1z"/></svg>`;
+
+/** Якорь для пустого причала: сразу видно, что это стоянка, а не ошибка загрузки. */
+const ANCHOR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="4.8" r="2.2"/><path d="M12 7v12"/><path d="M8.4 10.4h7.2"/><path d="M5 14.4a7 7 0 0 0 14 0"/></svg>`;
 
 function decorCardsHtml(state: PanelState): string {
   if (state.decor.length === 0) {
@@ -580,9 +696,9 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
         : items.map((item) => cardHtml(item, state)).join("") + ownedDecorHtml(ownedDecor)
       : state.tab === "fleet"
         ? fleetHtml(state)
-        : state.tab === "shop"
-        ? decorCardsHtml(state)
-        : `<p class="panel__empty">Раздел появится позже</p>`;
+        : state.tab === "contracts"
+        ? contractsHtml(state)
+        : decorCardsHtml(state);
 
   const holdHint = state.held
     ? `<span class="panel__hold">в руках: ${esc(defOf(state.held)?.name ?? state.held)}</span>`
@@ -599,7 +715,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
 
   // «Флот» — вертикальный блок, а не лента карточек в один ряд: в .panel__cards карточки
   // стоят строкой с nowrap, и блок флота там сжимался до 16px высотой.
-  const stack = state.tab === "fleet" ? " panel__cards--stack" : "";
+  const stack = state.tab === "fleet" || state.tab === "contracts" ? " panel__cards--stack" : "";
 
   // Состояние панели берётся из модели: перерисовка не должна его сбрасывать.
   container.dataset.state = state.open ? "open" : "collapsed";
@@ -711,6 +827,42 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
     <p class="tip__facts">${facts}</p>
     ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${buildTime}</span></p>` : ""}
     ${why ? `<p class="tip__why">${LOCK_ICON.replace('class="card__lock"', 'class="card__lock tip__lock-inline"')}<span>${esc(why)}</span></p>` : ""}
+    ${missing.length ? `<p class="tip__miss">Не хватает: ${esc(missing.join(", "))}</p>` : ""}
+  </div>`;
+}
+
+/**
+ * Подсказка карточки корабля. Раньше `data-tip="ship:sloop"` попадал в ветку зданий,
+ * не находил вид и молчал — карточка оставалась без объяснений. Считаем те же числа,
+ * что и на карточке, только словами: что везёт, сколько живёт, чего не хватает.
+ */
+export function shipTooltipHtml(kind: string, state: PanelState): string {
+  const def = shipDefOf(kind);
+  if (!def) return "";
+  const f = state.fleet;
+  const built = f ? f.ships.filter((s) => s.kind === def.kind).length : 0;
+  const used = built + (f?.build?.kind === def.kind ? 1 : 0);
+  const limit = f?.limit ?? 0;
+  const have = state.resources as unknown as Record<string, number>;
+  const costText = Object.entries(def.cost)
+    .map(([k, v]) => `${v} ${RES_LABEL[k] ?? k}`)
+    .join(" · ");
+  const missing = Object.entries(def.cost)
+    .filter(([k, need]) => (have[k] ?? 0) < (need ?? 0))
+    .map(([k, need]) => `${RES_LABEL[k] ?? k}: нужно ${need ?? 0}, есть ${have[k] ?? 0}`);
+
+  const facts = [
+    `<span class="tip__chip">перевозит ${def.cargo}</span>`,
+    `<span class="tip__chip">прочность ${def.hp}</span>`,
+    `<span class="tip__chip">${used}/${limit}</span>`,
+  ].join("");
+
+  return `<div class="tip" role="tooltip">
+    <div class="tip__head"><span class="tip__name">${esc(def.name)}</span>
+      <span class="tip__cat">корабль</span></div>
+    <p class="tip__about">${esc(def.about)}</p>
+    <p class="tip__facts">${facts}</p>
+    ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${formatDuration(shipBuildSeconds(def.kind))}</span></p>` : ""}
     ${missing.length ? `<p class="tip__miss">Не хватает: ${esc(missing.join(", "))}</p>` : ""}
   </div>`;
 }

@@ -11,6 +11,10 @@ export const users = app.table("users", {
   passwordHash: text("password_hash").notNull(),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   islandId: text("island_id"),
+  /** Когда выдан стартовый набор (шлюп и бонус острова). null — ещё не выдан. Один раз на игрока. */
+  starterGrantedAt: timestamp("starter_granted_at", { withTimezone: true }),
+  /** Подаренный шлюп: он есть, но контракт «первый заказ» на него не засчитывается. */
+  starterShipId: uuid("starter_ship_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -197,3 +201,25 @@ export const worldClock = app.table("world_clock", {
   startHours: doublePrecision("start_hours").notNull(),
   speed: doublePrecision("speed").notNull(),
 });
+
+/**
+ * Контракты игрока (этап 1.7). Одна строка — один стартовый контракт игрока.
+ *
+ * Состояние «выполнен» здесь НЕ хранится: оно вычисляется по постройкам и кораблям
+ * в момент чтения. Иначе пришлось бы держать в синхроне две копии правды и ловить
+ * расхождение, когда игрок сносит здание.
+ * Хранится только то, что нельзя пересчитать: когда забрали награду.
+ */
+export const contracts = app.table(
+  "contracts",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    /** null — награду ещё не забирали. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind] })],
+);
