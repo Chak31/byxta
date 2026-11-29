@@ -18,6 +18,7 @@ import {
   sunAt,
 } from "@buhta/shared/gametime";
 import type { PreviewScene } from "../scene/previewScene";
+import { t } from "@buhta/shared/i18n";
 import type { CoverMode, ColorPresetName } from "../core/waterSurface";
 import type { SpectrumSize, WavePresetName } from "@buhta/shared/ocean";
 
@@ -47,15 +48,15 @@ export interface DebugActions {
 
 /** Быстрые точки суток: имя, часы. */
 const TIME_MARKS: Array<[string, number]> = [
-  ["ночь", 0],
-  ["рассвет", 5.5],
-  ["восход", 6],
-  ["утро", 8],
-  ["полдень", 12],
-  ["вечер", 16],
-  ["закат", 18],
-  ["сумерки", 19],
-  ["полночь", 23],
+  [t("debug.001"), 0],
+  [t("debug.002"), 5.5],
+  [t("debug.003"), 6],
+  [t("debug.004"), 8],
+  [t("debug.005"), 12],
+  [t("debug.006"), 16],
+  [t("debug.007"), 18],
+  [t("debug.008"), 19],
+  [t("debug.009"), 23],
 ];
 
 const WAVES: WavePresetName[] = ["calm", "choppy", "storm"];
@@ -64,22 +65,22 @@ const COVERS: CoverMode[] = ["clear", "few", "dense"];
 const COLORS: ColorPresetName[] = ["reference", "deepBlue", "turquoise", "tropical"];
 
 const WAVE_NAMES: Record<WavePresetName, string> = {
-  calm: "штиль",
-  choppy: "волна",
-  storm: "шторм",
+  calm: t("debug.010"),
+  choppy: t("debug.011"),
+  storm: t("debug.012"),
 };
 
 const COVER_NAMES: Record<CoverMode, string> = {
-  clear: "ясно",
-  few: "редкие",
-  dense: "плотные",
+  clear: t("debug.013"),
+  few: t("debug.014"),
+  dense: t("debug.015"),
 };
 
 const COLOR_NAMES: Record<ColorPresetName, string> = {
-  reference: "обычный",
-  deepBlue: "глубокий синий",
-  turquoise: "бирюза",
-  tropical: "тропики",
+  reference: t("debug.016"),
+  deepBlue: t("debug.017"),
+  turquoise: t("debug.018"),
+  tropical: t("debug.019"),
 };
 
 /** Короткая подпись: часы и часть суток. */
@@ -89,12 +90,12 @@ function timeLabel(hours: number): string {
 
 /** Короткие подписи ресурсов для кнопок выдачи. */
 const RES_SHORT: Record<string, string> = {
-  wood: "дер.",
-  cloth: "тк.",
-  metal: "мет.",
-  provisions: "пров.",
-  gold: "зол.",
-  dubloons: "дубл.",
+  wood: t("debug.020"),
+  cloth: t("debug.021"),
+  metal: t("debug.022"),
+  provisions: t("debug.023"),
+  gold: t("debug.024"),
+  dubloons: t("debug.025"),
 };
 
 export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {}): DebugPanel {
@@ -116,12 +117,12 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
 
     panel.innerHTML = `
       <header class="debug__head">
-        <span class="debug__title">Отладка</span>
-        <button type="button" class="debug__hide" data-act="hide" title="Свернуть (&#92;)">×</button>
+        <span class="debug__title">${t("debug.026")}</span>
+        <button type="button" class="debug__hide" data-act="hide" title="${t("debug.027")}">×</button>
       </header>
 
       <nav class="debug__tabs">
-        ${([["time", "Время"], ["world", "Мир"], ["build", "Постройки"], ["tests", "Тесты"]] as const)
+        ${([["time", t("debug.028")], ["world", t("debug.029")], ["build", t("debug.030")], ["tests", t("debug.031")]] as const)
           .map(([id, name]) => `<button type="button" class="debug__tab${tab === id ? " is-on" : ""}" data-dtab="${id}">${name}</button>`)
           .join("")}
       </nav>
@@ -129,7 +130,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
       <section class="debug__group" data-sec="time">
         <div class="debug__clock" id="dbgClock">${timeLabel(scene.hours)}</div>
         <div class="debug__meta" id="dbgMeta">
-          день ${scene.days} · высота ${sun.elevation.toFixed(2)} · ночь ${sun.nightMix.toFixed(2)}
+          ${t("debug.032")} ${scene.days} ${t("debug.033")} ${sun.elevation.toFixed(2)} ${t("debug.034")} ${sun.nightMix.toFixed(2)}
         </div>
         <input type="range" class="debug__range" id="dbgHours" min="0" max="24" step="0.05" value="${scene.hours.toFixed(2)}">
         <div class="debug__marks">
@@ -140,49 +141,49 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
       </section>
 
       <section class="debug__group" data-sec="time">
-        <span class="debug__label">Перемотка</span>
+        <span class="debug__label">${t("debug.035")}</span>
         <div class="debug__row">
-          <button type="button" data-jump="-1">−1 ч</button>
-          <button type="button" data-jump="1">+1 ч</button>
-          <button type="button" data-jump="6">+6 ч</button>
-          <button type="button" data-jump="24">+сутки</button>
+          <button type="button" data-jump="-1">${t("debug.036")}</button>
+          <button type="button" data-jump="1">${t("debug.037")}</button>
+          <button type="button" data-jump="6">${t("debug.038")}</button>
+          <button type="button" data-jump="24">${t("debug.039")}</button>
         </div>
         <div class="debug__note" id="dbgNext">
-          до заката ${toSunset.toFixed(0)} мин · до восхода ${toSunrise.toFixed(0)} мин
+          ${t("debug.040")} ${toSunset.toFixed(0)} ${t("debug.041")} ${toSunrise.toFixed(0)} ${t("debug.042")}
         </div>
       </section>
 
       <section class="debug__group" data-sec="time">
-        <span class="debug__label">Ход времени</span>
+        <span class="debug__label">${t("debug.043")}</span>
         <div class="debug__row" data-seg="speed">
           ${[0, 1, 10, 60, 300]
             .map(
               (v) =>
-                `<button type="button" data-speed="${v}" class="${scene.clockSpeed === v && scene.clockRunning ? "is-on" : ""}">${v === 0 ? "стоп" : `×${v}`}</button>`,
+                `<button type="button" data-speed="${v}" class="${scene.clockSpeed === v && scene.clockRunning ? "is-on" : ""}">${v === 0 ? t("debug.044") : `×${v}`}</button>`,
             )
             .join("")}
         </div>
       </section>
 
       <section class="debug__group" data-sec="time">
-        <span class="debug__label">Дни и луна</span>
+        <span class="debug__label">${t("debug.045")}</span>
         <div class="debug__row">
-          <button type="button" data-day="-1">−день</button>
-          <button type="button" data-day="1">+день</button>
+          <button type="button" data-day="-1">${t("debug.046")}</button>
+          <button type="button" data-day="1">${t("debug.047")}</button>
           <button type="button" data-day="7">+7</button>
         </div>
         <div class="debug__row">
-          <button type="button" data-act="fullmoon">К полнолунию</button>
+          <button type="button" data-act="fullmoon">${t("debug.048")}</button>
         </div>
         <div class="debug__note" id="dbgMoon">
-          ${moonPhaseName(moon)} · освещено ${(moon.illumination * 100).toFixed(0)}% ·
-          ${untilFull === 0 ? "сегодня полнолуние" : `до полнолуния ${untilFull} дн.`}
+          ${moonPhaseName(moon)} ${t("debug.049")} ${(moon.illumination * 100).toFixed(0)}% ·
+          ${untilFull === 0 ? t("debug.050") : `${t("debug.051")} ${untilFull} ${t("debug.052")}`}
         </div>
-        <div class="debug__note">цикл ${LUNAR_CYCLE_DAYS} дн. · день ${scene.days}</div>
+        <div class="debug__note">${t("debug.053")} ${LUNAR_CYCLE_DAYS} ${t("debug.054")} ${scene.days}</div>
       </section>
 
       <section class="debug__group" data-sec="world">
-        <span class="debug__label">Погода и вода</span>
+        <span class="debug__label">${t("debug.055")}</span>
         <div class="debug__row" data-seg="waves">
           ${WAVES.map((w) => `<button type="button" data-wave="${w}">${WAVE_NAMES[w]}</button>`).join("")}
         </div>
@@ -198,47 +199,47 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
       </section>
 
       <section class="debug__group" data-sec="build">
-        <span class="debug__label">Здания</span>
+        <span class="debug__label">${t("debug.056")}</span>
         <div class="debug__row">
-          <button type="button" class="debug__danger" data-act="wipe-buildings">Удалить все здания</button>
+          <button type="button" class="debug__danger" data-act="wipe-buildings">${t("debug.057")}</button>
         </div>
         <div class="debug__row">
-          <button type="button" class="debug__danger" data-act="wipe-decor">Удалить весь декор</button>
+          <button type="button" class="debug__danger" data-act="wipe-decor">${t("debug.058")}</button>
         </div>
         <div class="debug__note">
-          удаляются и с острова, и из инвентаря. необратимо
+          ${t("debug.059")}
         </div>
       </section>
 
       <section class="debug__group" data-sec="world">
-        <span class="debug__label">Свет</span>
-        <label class="debug__slider">Яркость солнца
+        <span class="debug__label">${t("debug.060")}</span>
+        <label class="debug__slider">${t("debug.061")}
           <input type="range" id="dbgSun" min="4" max="40" step="0.5" value="26">
         </label>
-        <label class="debug__slider">Размер диска
+        <label class="debug__slider">${t("debug.062")}
           <input type="range" id="dbgDisk" min="0.015" max="0.09" step="0.001" value="0.07">
         </label>
         <label class="debug__check">
-          <input type="checkbox" id="dbgCamera"> Вращение камеры
+          <input type="checkbox" id="dbgCamera"> ${t("debug.063")}
         </label>
       </section>
 
       <section class="debug__group" data-sec="tests">
-        <span class="debug__label">Ресурсы</span>
+        <span class="debug__label">${t("debug.064")}</span>
         <div class="debug__row">
           ${(["wood", "cloth", "metal", "provisions", "gold", "dubloons"] as const)
             .map((k) => `<button type="button" data-grant="${k}" data-amount="1000">+1000 ${RES_SHORT[k]}</button>`)
             .join("")}
         </div>
         <div class="debug__row">
-          <button type="button" data-grant-all="1000">Выдать всё по 1000</button>
-          <button type="button" data-grant-all="10000">по 10 000</button>
+          <button type="button" data-grant-all="1000">${t("debug.065")}</button>
+          <button type="button" data-grant-all="10000">${t("debug.066")}</button>
         </div>
         <div class="debug__grant">
           <input type="number" id="dbgGrantAmount" class="debug__input" value="1000" min="1" max="10000000" step="100">
-          <button type="button" data-grant="gold" data-amount="custom">Выдать золото</button>
+          <button type="button" data-grant="gold" data-amount="custom">${t("debug.067")}</button>
         </div>
-        <div class="debug__note">прибавляется к текущему; только для тестов</div>
+        <div class="debug__note">${t("debug.068")}</div>
       </section>
 
     `;
@@ -281,7 +282,7 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
     clock.textContent = timeLabel(scene.hours);
     const meta = panel.querySelector<HTMLElement>("#dbgMeta");
     if (meta) {
-      meta.textContent = `день ${scene.days} · высота ${sun.elevation.toFixed(2)} · ночь ${sun.nightMix.toFixed(2)}`;
+      meta.textContent = `${t("debug.032")} ${scene.days} ${t("debug.033")} ${sun.elevation.toFixed(2)} ${t("debug.034")} ${sun.nightMix.toFixed(2)}`;
     }
     const range = panel.querySelector<HTMLInputElement>("#dbgHours");
     // Ползунок не трогаем, пока его держит мышь, иначе он вырывается из руки.
@@ -321,18 +322,18 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
     // Разрушительные действия: сначала подтверждение, потом запрос.
     panel.querySelector('[data-act="wipe-buildings"]')?.addEventListener("click", async () => {
       if (!actions.wipeBuildings) return;
-      if (!window.confirm("Удалить все здания с острова? Это необратимо.")) return;
+      if (!window.confirm(t("debug.069"))) return;
       const n = await actions.wipeBuildings();
       paint();
-      alert(`Удалено зданий: ${n}`);
+      alert(`${t("debug.070")} ${n}`);
     });
 
     panel.querySelector('[data-act="wipe-decor"]')?.addEventListener("click", async () => {
       if (!actions.wipeDecor) return;
-      if (!window.confirm("Удалить весь купленный декор? Это необратимо.")) return;
+      if (!window.confirm(t("debug.071"))) return;
       const n = await actions.wipeDecor();
       paint();
-      alert(`Удалено декора: ${n}`);
+      alert(`${t("debug.072")} ${n}`);
     });
 
     panel.querySelector<HTMLInputElement>("#dbgHours")?.addEventListener("input", (e) => {
@@ -426,8 +427,8 @@ export function mountDebugPanel(scene: PreviewScene, actions: DebugActions = {})
     if (!el) return;
     const moon = moonAt(scene.worldHours);
     const until = lunarDaysUntil(scene.worldHours);
-    el.textContent = `${moonPhaseName(moon)} · освещено ${(moon.illumination * 100).toFixed(0)}% · ${
-      until === 0 ? "сегодня полнолуние" : `до полнолуния ${until} дн.`
+    el.textContent = `${moonPhaseName(moon)} ${t("debug.049")} ${(moon.illumination * 100).toFixed(0)}% · ${
+      until === 0 ? t("debug.050") : `${t("debug.051")} ${until} ${t("debug.052")}`
     }`;
   };
 

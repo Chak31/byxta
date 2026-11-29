@@ -64,10 +64,10 @@ function speedupButton(finishesAt: string | null, dubloons: number): string {
   if (price <= 0) return "";
   const can = dubloons >= price;
   return `<button type="button" class="bld__speedup${can ? "" : " is-lack"}" data-act="speedup" ${can ? "" : "disabled"}
-      title="Закончить стройку сейчас за ${dubloonsText(price)}. У вас ${dubloons}.">
+      title="${t("bwin.001")} ${dubloonsText(price)}${t("bwin.002")} ${dubloons}.">
       <span class="bld__speedup-icon">◆</span>
-      <span>Ускорить · ${dubloonsText(price)}</span>
-      ${can ? "" : `<span class="bld__speedup-have">у вас ${dubloons}</span>`}
+      <span>${t("bwin.003")} ${dubloonsText(price)}</span>
+      ${can ? "" : `<span class="bld__speedup-have">${t("bwin.004")} ${dubloons}</span>`}
     </button>`;
 }
 
@@ -76,18 +76,18 @@ function storageBlockHtml(view: BuildingView): string {
   const pct = storageBonusPercent(view.storageBought);
   const next = nextStorageEffect(view.storageBought);
   const nextLine = next
-    ? `<div class="wh__next"><span>Следующая ступень «Хранения» — №${next.step}</span>
-         <b>+${next.gained}% к лимиту</b><em>${next.gold} золота</em></div>`
-    : `<div class="wh__next wh__next--done"><span>Все бонусы «Хранения» открыты</span><b>+${pct}%</b></div>`;
+    ? `<div class="wh__next"><span>${t("bwin.005")}${next.step}</span>
+         <b>+${next.gained}${t("bwin.006")}</b><em>${next.gold} ${t("bwin.007")}</em></div>`
+    : `<div class="wh__next wh__next--done"><span>${t("bwin.008")}</span><b>+${pct}%</b></div>`;
   const basePart = (100 / (100 + pct)) * 100;
   return `<section class="wh">
     <header class="wh__head">
-      <span class="wh__title">Откуда лимит</span>
-      <span class="wh__total">${pct > 0 ? `+${pct}%` : "базовый"}</span>
+      <span class="wh__title">${t("bwin.009")}</span>
+      <span class="wh__total">${pct > 0 ? `+${pct}%` : t("bwin.010")}</span>
     </header>
-    <div class="wh__row"><span>Базовый лимит склада</span><b>100%</b></div>
-    <div class="wh__row"><span>Бонус исследований «Хранение»</span><b>${pct > 0 ? `+${pct}%` : "нет"}</b></div>
-    <div class="wh__bar" title="Базовый лимит и бонус исследований"><i style="width:${basePart.toFixed(1)}%"></i><em style="width:${(100 - basePart).toFixed(1)}%"></em></div>
+    <div class="wh__row"><span>${t("bwin.011")}</span><b>100%</b></div>
+    <div class="wh__row"><span>${t("bwin.012")}</span><b>${pct > 0 ? `+${pct}%` : t("bwin.013")}</b></div>
+    <div class="wh__bar" title="${t("bwin.014")}"><i style="width:${basePart.toFixed(1)}%"></i><em style="width:${(100 - basePart).toFixed(1)}%"></em></div>
     ${nextLine}
   </section>`;
 }
@@ -146,7 +146,7 @@ function costHtml(cost: Partial<Record<string, number>>, have: Record<string, nu
   const chips = entries
     .map(([k, need]) => {
       const lack = (have[k] ?? 0) < (need ?? 0);
-      return `<span class="bld__cost${lack ? " is-lack" : ""}">${need} ${RES_LABEL[k] ?? k}${lack ? ` <i>(есть ${have[k] ?? 0})</i>` : ""}</span>`;
+      return `<span class="bld__cost${lack ? " is-lack" : ""}">${need} ${RES_LABEL[k] ?? k}${lack ? ` <i>${t("bwin.015")} ${have[k] ?? 0})</i>` : ""}</span>`;
     })
     .join("");
   return `<div class="bld__costs">${chips}</div>`;
@@ -185,14 +185,14 @@ export function buildingWindowHtml(
   const progressBlock = building
     ? `<section class="bld__section">
         <div class="bld__progress-head">
-          <span>Строится до ${view.level + 1} уровня</span>
+          <span>${t("bwin.016")} ${view.level + 1} ${t("bwin.017")}</span>
           <span class="bld__progress-left">${esc(left)}</span>
         </div>
         <div class="bld__bar"><div class="bld__bar-fill"
           data-start="${view.finishesAt ? new Date(view.finishesAt).getTime() - view.duration * 1000 : 0}"
           data-duration="${view.duration}"
           style="width:${progress.toFixed(1)}%"></div></div>
-        <div class="bld__progress-note">Всего ${formatDuration(view.duration)}</div>
+        <div class="bld__progress-note">${t("bwin.018")} ${formatDuration(view.duration)}</div>
         ${speedupButton(view.finishesAt, options.dubloons)}
       </section>`
     : "";
@@ -201,11 +201,11 @@ export function buildingWindowHtml(
     !building && view.canUpgrade
       ? `<section class="bld__section">
           <div class="bld__upgrade-head">
-            <span>Улучшить до ${view.level + 1}</span>
+            <span>${t("bwin.019")} ${view.level + 1}</span>
             <span class="bld__upgrade-time">${formatDuration(view.nextSeconds)}</span>
           </div>
           ${costHtml(view.nextCost, resources)}
-          <button type="button" class="bld__action bld__action--primary" data-act="upgrade">Улучшить до ${view.level + 1}</button>
+          <button type="button" class="bld__action bld__action--primary" data-act="upgrade">${t("bwin.019")} ${view.level + 1}</button>
         </section>`
       : !building && !view.canUpgrade && view.level >= view.maxLevel
         ? `<section class="bld__section"><p class="bld__done">${t("bld.max_level")}</p></section>`
@@ -217,9 +217,9 @@ export function buildingWindowHtml(
     ? researchOpen
       ? `<button type="button" class="bld__tab${research ? " is-on" : ""}" data-act="${research ? "research-close" : "research"}">${t("bld.tab.research")}</button>`
       : `<button type="button" class="bld__tab bld__tab--locked" disabled
-           title="Откроются на ${RESEARCH_UNLOCK_TOWNHALL} уровне ратуши">
+           title="${t("bwin.020")} ${RESEARCH_UNLOCK_TOWNHALL} ${t("bwin.021")}">
            <svg class="bld__lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3" fill="currentColor"/><path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-           Исследования · с ${RESEARCH_UNLOCK_TOWNHALL} ур.
+           ${t("bwin.022")} ${RESEARCH_UNLOCK_TOWNHALL} ${t("bwin.023")}
          </button>`
     : "";
 
@@ -231,9 +231,9 @@ export function buildingWindowHtml(
     <header class="bld__head">
       <div class="bld__title">
         <h3 class="bld__name">${esc(view.name)}</h3>
-        <div class="bld__sub">${statusBadge}<span class="bld__level">Уровень <b>${view.level}</b> из ${view.maxLevel}</span></div>
+        <div class="bld__sub">${statusBadge}<span class="bld__level">${t("bwin.024")} <b>${view.level}</b> ${t("bwin.025")} ${view.maxLevel}</span></div>
       </div>
-      <button type="button" class="bld__close" data-act="close-building" title="Закрыть">×</button>
+      <button type="button" class="bld__close" data-act="close-building" title="${t("bwin.026")}">×</button>
     </header>
 
     <div class="bld__body">
@@ -243,7 +243,7 @@ export function buildingWindowHtml(
       ${view.kind === "townhall" && options.islandId ? islandBlockHtml(options.islandId) : ""}
       ${statsHtml(statsOf(view.kind, view.level, view.storageBonus))}
       ${upgradeBlock}
-      ${def.needsWater ? `<p class="bld__hint">Можно ставить только у воды</p>` : ""}
+      ${def.needsWater ? `<p class="bld__hint">${t("bwin.027")}</p>` : ""}
       <div class="bld__actions">
         ${researchTab}
         ${removeBtn}

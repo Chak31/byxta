@@ -262,8 +262,8 @@ function contractsHtml(state: PanelState): string {
   const c = state.contracts;
   if (!c) {
     return state.contractsError
-      ? `<p class="panel__empty">Контракты не загрузились: ${esc(state.contractsError)}</p>
-        <button type="button" class="fleet__cancel" data-contracts-retry="1">Повторить</button>`
+      ? `<p class="panel__empty">${t("bpanel.001")} ${esc(state.contractsError)}</p>
+        <button type="button" class="fleet__cancel" data-contracts-retry="1">${t("bpanel.002")}</button>`
       : t("contracts.loading");
   }
 
@@ -280,8 +280,8 @@ function contractsHtml(state: PanelState): string {
         <div class="contract__head"><span class="contract__title">${esc(k.title)}</span>
           <span class="contract__status">${status}</span></div>
         <p class="contract__about">${esc(k.about)}</p>
-        <p class="contract__goal">цель: ${esc(k.goal)}</p>
-        <p class="contract__reward">награда: <b>${esc(rewardText(k.reward))}</b></p>
+        <p class="contract__goal">${t("bpanel.003")} ${esc(k.goal)}</p>
+        <p class="contract__reward">${t("bpanel.004")} <b>${esc(rewardText(k.reward))}</b></p>
         ${footer}
       </article>`;
     })
@@ -301,8 +301,8 @@ function fleetHtml(state: PanelState): string {
   const f = state.fleet;
   if (!f) {
     return state.fleetError
-      ? `<p class="panel__empty">Флот не загрузился: ${esc(state.fleetError)}</p>
-        <button type="button" class="fleet__cancel" data-fleet-retry="1">Повторить</button>`
+      ? `<p class="panel__empty">${t("bpanel.005")} ${esc(state.fleetError)}</p>
+        <button type="button" class="fleet__cancel" data-fleet-retry="1">${t("bpanel.002")}</button>`
       : t("fleet.loading");
   }
 
@@ -321,13 +321,13 @@ function fleetHtml(state: PanelState): string {
     const enough = Object.entries(cost).every(([k, v]) => (state.resources[k] ?? 0) >= (v ?? 0));
 
     const reason = locked
-      ? `Нужна ратуша ${def.unlockAt} уровня`
+      ? `${t("bpanel.006")} ${def.unlockAt} ${t("bpanel.007")}`
       : noYard
         ? t("fleet.need_shipyard")
         : busy
           ? t("fleet.shipyard_busy")
           : atLimit
-            ? `Лимит флота: ${used} из ${f.limit}`
+            ? `${t("bpanel.008")} ${used} ${t("bpanel.009")} ${f.limit}`
             : !enough
               ? t("fleet.not_enough_resources")
               : "";
@@ -358,7 +358,7 @@ function fleetHtml(state: PanelState): string {
         <span class="shipcard__cost">${costChips}<span class="shipcard__time">${buildTime}</span></span>
         <span class="shipcard__foot">${
           canBuild
-            ? `<span class="shipcard__go">Заказать</span>`
+            ? `<span class="shipcard__go">${t("bpanel.010")}</span>`
             : `<span class="shipcard__why">${esc(reason)}</span>`
         }</span>
       </span>
@@ -370,9 +370,9 @@ function fleetHtml(state: PanelState): string {
   const buildBlock = f.build
     ? `<div class="fleet__build">
          <span class="fleet__build-dot" aria-hidden="true"></span>
-         <span class="fleet__build-title">Верфь строит «${esc(shipDefOf(f.build.kind)?.name ?? f.build.kind)}»</span>
+         <span class="fleet__build-title">${t("bpanel.011")}${esc(shipDefOf(f.build.kind)?.name ?? f.build.kind)}»</span>
          <span class="fleet__build-time" data-build-until="${esc(f.build.finishesAt)}">${untilText(f.build.finishesAt)}</span>
-         <button type="button" class="fleet__cancel" data-cancel-build="${esc(f.build.id)}">Отменить</button>
+         <button type="button" class="fleet__cancel" data-cancel-build="${esc(f.build.id)}">${t("bpanel.012")}</button>
        </div>`
     : "";
 
@@ -388,14 +388,14 @@ function fleetHtml(state: PanelState): string {
           .map((s) => {
             const def = shipDefOf(s.kind);
             const name = s.name ?? def?.name ?? s.kind;
-            const status = s.status === "docked" ? "в порту" : s.status === "sailing" ? "в рейсе" : "в ремонте";
+            const status = s.status === "docked" ? t("bpanel.013") : s.status === "sailing" ? t("bpanel.014") : t("bpanel.015");
             // Прочность показываем числом: полоска на карточке мелкая и врёт при округлении.
             const hp = def ? `${s.hp}/${def.hp}` : String(s.hp);
             return `<li class="fleet__ship">
               <span class="fleet__ship-art">${SHIP_ICON}</span>
               <span class="fleet__ship-body">
                 <span class="fleet__ship-name">${esc(name)}</span>
-                <span class="fleet__ship-hp">прочность ${hp}</span>
+                <span class="fleet__ship-hp">${t("bpanel.016")} ${hp}</span>
               </span>
               <span class="fleet__ship-status is-${esc(s.status)}">${status}</span>
             </li>`;
@@ -407,15 +407,15 @@ function fleetHtml(state: PanelState): string {
   return `<div class="fleet">
     <section class="fleet__col">
       <header class="fleet__head">
-        <h3 class="fleet__title">Верфь</h3>
-        <span class="fleet__chip">флот ${f.ships.length} / ${f.limit}</span>
+        <h3 class="fleet__title">${t("bpanel.017")}</h3>
+        <span class="fleet__chip">${t("bpanel.018")} ${f.ships.length} / ${f.limit}</span>
       </header>
       <div class="fleet__cards">${cards.join("")}</div>
       ${buildBlock}
     </section>
     <section class="fleet__col fleet__col--harbor">
       <header class="fleet__head">
-        <h3 class="fleet__title">У причала</h3>
+        <h3 class="fleet__title">${t("bpanel.019")}</h3>
         <span class="fleet__chip">${f.ships.length}</span>
       </header>
       ${list}
@@ -608,11 +608,11 @@ function ownedDecorHtml(list: PanelState["decor"]): string {
       const left = d.inPanel;
       const cls = left > 0 ? "card card--decor" : "card card--decor card--limit";
       return `<button type="button" class="${cls}" data-decor="${d.kind}" ${left > 0 ? "" : 'aria-disabled="true"'}
-        title="${esc(DECOR_LABEL[d.kind] ?? d.kind)} · у вас ${d.purchased}, в панели ${left}">
+        title="${esc(DECOR_LABEL[d.kind] ?? d.kind)} ${t("bpanel.020")} ${d.purchased}${t("bpanel.021")} ${left}">
         <span class="card__icon">${kindIcon(d.kind as BuildingKind)}</span>
         <span class="card__name">${esc(DECOR_LABEL[d.kind] ?? d.kind)}</span>
         <span class="card__meta">×${left}</span>
-        <span class="card__note">у вас ${d.purchased}</span>
+        <span class="card__note">${t("bpanel.022")} ${d.purchased}</span>
       </button>`;
     })
     .join("");
@@ -628,7 +628,7 @@ export function researchHtml(view: ResearchView): string {
           const next = b.steps.find((st) => st.state === "next");
           const btn = next
             ? `<button type="button" class="research__buy" data-research="${b.id}" ${view.gold >= next.gold ? "" : "disabled"}>
-                 ${next.step} ступень · ${next.gold} золота${view.gold >= next.gold ? "" : " (не хватает)"}
+                 ${next.step} ${t("bpanel.023")} ${next.gold} ${t("bpanel.024")}${view.gold >= next.gold ? "" : t("bpanel.025")}
                </button>`
             : t("research.all_steps");
           const rows = b.steps
@@ -645,10 +645,10 @@ export function researchHtml(view: ResearchView): string {
           </section>`;
         })
         .join("")
-    : `<p class="research__lock">Исследования открываются на 5-м уровне ратуши. Сейчас: ${view.townhallLevel}.</p>`;
+    : `<p class="research__lock">${t("bpanel.026")} ${view.townhallLevel}.</p>`;
   return `<div class="research" role="dialog" aria-label="${t("research.title")}">
-    <div class="research__head"><span>Исследования</span>
-      <button type="button" class="panel__close" data-act="research-close" title="Закрыть">×</button></div>
+    <div class="research__head"><span>${t("bpanel.027")}</span>
+      <button type="button" class="panel__close" data-act="research-close" title="${t("bpanel.028")}">×</button></div>
     <div class="research__body">${body}</div>
   </div>`;
 }
@@ -702,13 +702,13 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
         : decorCardsHtml(state);
 
   const holdHint = state.held
-    ? `<span class="panel__hold">в руках: ${esc(defOf(state.held)?.name ?? state.held)}</span>`
+    ? `<span class="panel__hold">${t("bpanel.029")} ${esc(defOf(state.held)?.name ?? state.held)}</span>`
     : "";
   const buildingHint = state.building
-    ? `<span class="panel__building">строится: ${esc(state.building.name)} · ${untilText(state.building.finishesAt)}</span>`
+    ? `<span class="panel__building">${t("bpanel.030")} ${esc(state.building.name)} · ${untilText(state.building.finishesAt)}</span>`
     : "";
   const builderHint = state.noBuilders
-    ? `<span class="panel__warn">все строители заняты${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}</span>`
+    ? `<span class="panel__warn">${t("bpanel.031")}${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}</span>`
     : "";
 
   // Выход из строительства — отдельная капсула над панелью (рисуется снаружи панели).
@@ -728,7 +728,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   const scrollY = prevCards?.scrollTop ?? 0;
 
   container.innerHTML = `
-    <button type="button" class="panel__collapse" data-act="collapse" title="Свернуть панель">${COLLAPSE_ICON}</button>
+    <button type="button" class="panel__collapse" data-act="collapse" title="${t("bpanel.032")}">${COLLAPSE_ICON}</button>
     <div class="panel__head">
       <div class="panel__tabs">${tabs}</div>
       ${cats}
@@ -772,9 +772,9 @@ function cardHtml(item: PanelItem, state: PanelState): string {
 /** Почему сейчас нельзя строить, одной фразой. Пустая строка — можно. */
 export function whyLocked(item: PanelItem, state: PanelState): string {
   if (!item.unlocked) {
-    return `Нужна ратуша ${item.unlockAt} уровня${state.townhallLevel > 0 ? `, у вас ${state.townhallLevel}` : ""}`;
+    return `${t("bpanel.006")} ${item.unlockAt} ${t("bpanel.007")}${state.townhallLevel > 0 ? `${t("bpanel.033")} ${state.townhallLevel}` : ""}`;
   }
-  if (item.limit !== null && item.built >= item.limit) return `Лимит: уже ${item.built} из ${item.limit}`;
+  if (item.limit !== null && item.built >= item.limit) return `${t("bpanel.034")} ${item.built} ${t("bpanel.009")} ${item.limit}`;
   if (state.noBuilders) return t("panel.builders_busy");
   return "";
 }
@@ -787,9 +787,9 @@ export function decorTooltipHtml(d: PanelState["decor"][number], gold: number): 
     <div class="tip__head"><span class="tip__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
       <span class="tip__cat">${t("tip.decor")}</span></div>
     ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
-    <p class="tip__facts"><b>1</b> клетка · куплено <b>${d.purchased}</b> · в панели <b>${d.inPanel}</b></p>
-    <p class="tip__cost"><b>◈ ${d.price}</b> золота ${canBuy ? "" : `<span>· не хватает ${d.price - gold}</span>`}</p>
-    ${canBuy ? "" : `<p class="tip__why">${LOCK_ICON}<span>Не хватает золота</span></p>`}
+    <p class="tip__facts"><b>1</b> ${t("bpanel.035")} <b>${d.purchased}</b> ${t("bpanel.036")} <b>${d.inPanel}</b></p>
+    <p class="tip__cost"><b>◈ ${d.price}</b> ${t("bpanel.024")} ${canBuy ? "" : `<span>${t("bpanel.037")} ${d.price - gold}</span>`}</p>
+    ${canBuy ? "" : `<p class="tip__why">${LOCK_ICON}<span>${t("bpanel.038")}</span></p>`}
   </div>`;
 }
 
@@ -811,14 +811,14 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
     .join(" · ");
   const missing = Object.entries(cost)
     .filter(([k, need]) => (have[k] ?? 0) < (need ?? 0))
-    .map(([k, need]) => `${RES_LABEL[k] ?? k}: нужно ${need ?? 0}, есть ${have[k] ?? 0}`);
+    .map(([k, need]) => `${RES_LABEL[k] ?? k}${t("bpanel.039")} ${need ?? 0}${t("bpanel.040")} ${have[k] ?? 0}`);
 
   // Факты — чипами: замок в строку не подмешиваем, он живёт в плашке причины.
   const facts = [
     `<span class="tip__chip">${cells} ${tn("unit.cells", cells)}</span>`,
     item.needsWater ? t("tip.water") : "",
     item.limit !== null && item.limit > 0 ? `<span class="tip__chip">${item.built}/${item.limit}</span>` : "",
-    `<span class="tip__chip">с ратуши ${item.unlockAt}</span>`,
+    `<span class="tip__chip">${t("bpanel.041")} ${item.unlockAt}</span>`,
   ].filter(Boolean).join("");
 
   return `<div class="tip" role="tooltip">
@@ -828,7 +828,7 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
     <p class="tip__facts">${facts}</p>
     ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${buildTime}</span></p>` : ""}
     ${why ? `<p class="tip__why">${LOCK_ICON.replace('class="card__lock"', 'class="card__lock tip__lock-inline"')}<span>${esc(why)}</span></p>` : ""}
-    ${missing.length ? `<p class="tip__miss">Не хватает: ${esc(missing.join(", "))}</p>` : ""}
+    ${missing.length ? `<p class="tip__miss">${t("bpanel.042")} ${esc(missing.join(", "))}</p>` : ""}
   </div>`;
 }
 
@@ -850,11 +850,11 @@ export function shipTooltipHtml(kind: string, state: PanelState): string {
     .join(" · ");
   const missing = Object.entries(def.cost)
     .filter(([k, need]) => (have[k] ?? 0) < (need ?? 0))
-    .map(([k, need]) => `${RES_LABEL[k] ?? k}: нужно ${need ?? 0}, есть ${have[k] ?? 0}`);
+    .map(([k, need]) => `${RES_LABEL[k] ?? k}${t("bpanel.039")} ${need ?? 0}${t("bpanel.040")} ${have[k] ?? 0}`);
 
   const facts = [
-    `<span class="tip__chip">перевозит ${def.cargo}</span>`,
-    `<span class="tip__chip">прочность ${def.hp}</span>`,
+    `<span class="tip__chip">${t("bpanel.043")} ${def.cargo}</span>`,
+    `<span class="tip__chip">${t("bpanel.016")} ${def.hp}</span>`,
     `<span class="tip__chip">${used}/${limit}</span>`,
   ].join("");
 
@@ -864,14 +864,14 @@ export function shipTooltipHtml(kind: string, state: PanelState): string {
     <p class="tip__about">${esc(def.about)}</p>
     <p class="tip__facts">${facts}</p>
     ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${formatDuration(shipBuildSeconds(def.kind))}</span></p>` : ""}
-    ${missing.length ? `<p class="tip__miss">Не хватает: ${esc(missing.join(", "))}</p>` : ""}
+    ${missing.length ? `<p class="tip__miss">${t("bpanel.042")} ${esc(missing.join(", "))}</p>` : ""}
   </div>`;
 }
 
 /** Сколько осталось до момента: «4:12», «2:15:09», «3д 04:12:09». Для панели строительства. */
 export function untilText(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now();
-  if (ms <= 0) return "освободился";
+  if (ms <= 0) return t("bpanel.044");
   return formatCountdown(ms / 1000);
 }
 
@@ -883,13 +883,13 @@ export function refreshTimers(container: HTMLElement, state: PanelState): void {
   const building = container.querySelector<HTMLElement>(".panel__building");
   if (building) {
     building.textContent = state.building
-      ? `строится: ${state.building.name} · ${untilText(state.building.finishesAt)}`
+      ? `${t("bpanel.030")} ${state.building.name} · ${untilText(state.building.finishesAt)}`
       : "";
   }
   const warn = container.querySelector<HTMLElement>(".panel__warn");
   if (warn) {
     warn.textContent = state.noBuilders
-      ? `все строители заняты${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}`
+      ? `${t("bpanel.031")}${state.nextFreeAt ? ` · ${untilText(state.nextFreeAt)}` : ""}`
       : "";
   }
 }

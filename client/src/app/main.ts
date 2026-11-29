@@ -139,7 +139,7 @@ function markField(name: string, state: "error" | "ok" | ""): void {
 
 function devHint(devCode?: string): string {
   return devCode
-    ? `<div class="dev-hint">Dev-режим: письма не отправляются. Код: <b>${esc(devCode)}</b></div>`
+    ? `<div class="dev-hint">${t("main.001")} <b>${esc(devCode)}</b></div>`
     : "";
 }
 
@@ -212,30 +212,30 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
         <header class="brand">
           <div class="brand__mark" aria-hidden="true"></div>
           <div>
-            <div class="brand__name">Бухта</div>
-            <div class="brand__tag">Остров, флот, торговля</div>
+            <div class="brand__name">${t("main.002")}</div>
+            <div class="brand__tag">${t("main.003")}</div>
           </div>
         </header>
 
-        <h1 class="auth__title">${isRegister ? "Создать аккаунт" : "С возвращением"}</h1>
-        <p class="auth__sub">${isRegister ? "Шесть цифр на почту — и вы на острове." : "Введите почту и пароль, чтобы продолжить."}</p>
+        <h1 class="auth__title">${isRegister ? t("main.004") : t("main.005")}</h1>
+        <p class="auth__sub">${isRegister ? t("main.006") : t("main.007")}</p>
 
         <form id="authForm" class="form" novalidate>
           ${
             isRegister
               ? `<div class="field" data-field="nickname">
-            <label for="nickname">Никнейм</label>
+            <label for="nickname">${t("main.008")}</label>
             <div class="input-wrap">
               <span class="input-icon">${ICON_USER}</span>
               <input id="nickname" name="nickname" type="text" required minlength="3" maxlength="16"
-                autocomplete="username" placeholder="Капитан" spellcheck="false">
+                autocomplete="username" placeholder="${t("main.009")}" spellcheck="false">
             </div>
-            <p class="field__note" data-note="nickname">Так вас увидят другие игроки</p>
+            <p class="field__note" data-note="nickname">${t("main.010")}</p>
           </div>`
               : ""
           }
           <div class="field" data-field="email">
-            <label for="email">Почта</label>
+            <label for="email">${t("main.011")}</label>
             <div class="input-wrap">
               <span class="input-icon">${ICON_MAIL}</span>
               <input id="email" name="email" type="email" required maxlength="254" autocomplete="email"
@@ -245,61 +245,61 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
           </div>
 
           <div class="field" data-field="password">
-            <label for="password">Пароль</label>
+            <label for="password">${t("main.012")}</label>
             <div class="input-wrap">
               <span class="input-icon">${ICON_LOCK}</span>
               <input id="password" name="password" type="password" required ${isRegister ? 'minlength="8"' : ""} maxlength="200"
                 autocomplete="${isRegister ? "new-password" : "current-password"}" data-password
-                placeholder="${isRegister ? "минимум 8 символов" : "ваш пароль"}">
-              <button type="button" class="reveal" data-reveal aria-label="Показать пароль" aria-pressed="false">${ICON_EYE}</button>
+                placeholder="${isRegister ? t("main.013") : t("main.014")}">
+              <button type="button" class="reveal" data-reveal aria-label="${t("main.015")}" aria-pressed="false">${ICON_EYE}</button>
             </div>
             <div class="strength" data-strength hidden>
               <div class="strength__bar"><span></span></div>
               <span class="strength__label"></span>
             </div>
-            <p class="field__note" data-note="password">${isRegister ? "Не короче 8 символов" : ""}</p>
-            <p class="caps" data-caps hidden>Caps Lock включён</p>
+            <p class="field__note" data-note="password">${isRegister ? t("main.016") : ""}</p>
+            <p class="caps" data-caps hidden>${t("main.017")}</p>
           </div>
 
           ${
             isRegister
               ? `<div class="field" data-field="confirm">
-            <label for="confirm">Повторите пароль</label>
+            <label for="confirm">${t("main.018")}</label>
             <div class="input-wrap">
               <span class="input-icon">${ICON_LOCK}</span>
               <input id="confirm" name="confirm" type="password" required minlength="8" maxlength="200"
-                autocomplete="new-password" placeholder="ещё раз">
-              <button type="button" class="reveal" data-reveal aria-label="Показать пароль" aria-pressed="false">${ICON_EYE}</button>
+                autocomplete="new-password" placeholder="${t("main.019")}">
+              <button type="button" class="reveal" data-reveal aria-label="${t("main.015")}" aria-pressed="false">${ICON_EYE}</button>
             </div>
             <p class="field__note" data-note="confirm"></p>
           </div>
           <label class="consent">
             <input type="checkbox" name="consent" required>
-            <span>Принимаю <a href="/legal/terms.html" target="_blank" rel="noopener">условия</a> и
-              <a href="/legal/privacy.html" target="_blank" rel="noopener">политику конфиденциальности</a></span>
+            <span>${t("main.020")} <a href="/legal/terms.html" target="_blank" rel="noopener">${t("main.021")}</a> ${t("main.022")}
+              <a href="/legal/privacy.html" target="_blank" rel="noopener">${t("main.023")}</a></span>
           </label>`
-              : `<button type="button" class="forgot" id="forgot">Забыли пароль?</button>`
+              : `<button type="button" class="forgot" id="forgot">${t("main.024")}</button>`
           }
 
           <button type="submit" class="primary" id="submitBtn">
-            <span class="primary__label">${isRegister ? "Получить код" : "Войти"}</span>
+            <span class="primary__label">${isRegister ? t("main.025") : t("main.026")}</span>
             <span class="spinner" aria-hidden="true"></span>
           </button>
         </form>
 
         <div class="oauth">
-          <div class="oauth__divider"><span>или через</span></div>
+          <div class="oauth__divider"><span>${t("main.027")}</span></div>
           <div class="oauth__row">
-            <button type="button" class="oauth__btn" disabled title="Появится позже">${ICON_VK}<span>VK ID</span></button>
-            <button type="button" class="oauth__btn" disabled title="Появится позже">${ICON_YANDEX}<span>Яндекс</span></button>
-            <button type="button" class="oauth__btn" disabled title="Появится позже">${ICON_GOOGLE}<span>Google</span></button>
+            <button type="button" class="oauth__btn" disabled title="${t("main.028")}">${ICON_VK}<span>VK ID</span></button>
+            <button type="button" class="oauth__btn" disabled title="${t("main.028")}">${ICON_YANDEX}<span>${t("main.029")}</span></button>
+            <button type="button" class="oauth__btn" disabled title="${t("main.028")}">${ICON_GOOGLE}<span>Google</span></button>
           </div>
         </div>
 
         <p class="switch">
-          ${isRegister ? "Уже есть аккаунт?" : "Ещё нет аккаунта?"}
+          ${isRegister ? t("main.030") : t("main.031")}
           <button type="button" class="link-inline" data-mode="${isRegister ? "login" : "register"}">
-            ${isRegister ? "Войти" : "Создать"}
+            ${isRegister ? t("main.026") : t("main.032")}
           </button>
         </p>
 
@@ -336,7 +336,7 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
     const ok = value === passwordInput.value;
     markField("confirm", value ? (ok ? "ok" : "error") : "");
     const note = ui.querySelector<HTMLElement>('[data-note="confirm"]');
-    if (note) note.textContent = value && !ok ? "Пароли не совпадают" : "";
+    if (note) note.textContent = value && !ok ? t("main.033") : "";
     return ok;
   };
 
@@ -345,7 +345,7 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
     const problem = nicknameProblem(el.value.trim());
     markField("nickname", el.value ? (problem ? "error" : "ok") : "");
     const note = ui.querySelector<HTMLElement>('[data-note="nickname"]');
-    if (note) note.textContent = problem || "Так вас увидят другие игроки";
+    if (note) note.textContent = problem || t("main.010");
   });
 
   (document.getElementById("confirm") as HTMLInputElement | null)?.addEventListener("input", (e) => {
@@ -376,21 +376,21 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
       }
     }
     if (!isEmail(email)) {
-      setError("Похоже, в почте опечатка", "email");
+      setError(t("main.034"), "email");
       return;
     }
     if (isRegister) {
       if (password.length < 8) {
-        setError("Пароль должен быть не короче 8 символов", "password");
+        setError(t("main.035"), "password");
         return;
       }
       const confirm = String(data.get("confirm") ?? "");
       if (confirm !== password) {
-        setError("Пароли не совпадают", "password");
+        setError(t("main.033"), "password");
         return;
       }
       if (!data.get("consent")) {
-        setError("Нужно принять условия и политику конфиденциальности");
+        setError(t("main.036"));
         return;
       }
     }
@@ -417,16 +417,16 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
         setError(errorText(err), "email");
         markField("nickname", "error");
         const note = ui.querySelector<HTMLElement>('[data-note="nickname"]');
-        if (note) note.textContent = "Этот ник уже занят";
+        if (note) note.textContent = t("main.037");
         return;
       }
       if (code === "email_already_registered") {
         setError(errorText(err), "email");
         const extra = document.getElementById("errExtra");
         if (extra) {
-          extra.innerHTML = `<button type="button" class="link-inline" data-go="login">Войти</button>
+          extra.innerHTML = `<button type="button" class="link-inline" data-go="login">${t("main.026")}</button>
             <span class="dot">·</span>
-            <button type="button" class="link-inline" data-go="forgot">Сбросить пароль</button>`;
+            <button type="button" class="link-inline" data-go="forgot">${t("main.038")}</button>`;
           extra.querySelectorAll<HTMLButtonElement>("[data-go]").forEach((btn) => {
             btn.onclick = () => {
               if (btn.dataset.go === "login") showAuth("login");
@@ -461,12 +461,12 @@ function showForgot(notice = ""): void {
   ui.innerHTML = `
     <section class="auth">
       <div class="auth__panel">
-        <button type="button" class="back" id="back">${ICON_BACK}<span>Назад</span></button>
-        <h1 class="auth__title">Сброс пароля</h1>
-        <p class="auth__sub">Пришлём ссылку. Она действует час.</p>
+        <button type="button" class="back" id="back">${ICON_BACK}<span>${t("main.039")}</span></button>
+        <h1 class="auth__title">${t("main.040")}</h1>
+        <p class="auth__sub">${t("main.041")}</p>
         <form id="forgotForm" class="form" novalidate>
           <div class="field" data-field="email">
-            <label for="email">Почта</label>
+            <label for="email">${t("main.011")}</label>
             <div class="input-wrap">
               <span class="input-icon">${ICON_MAIL}</span>
               <input id="email" name="email" type="email" required maxlength="254" autocomplete="email"
@@ -475,7 +475,7 @@ function showForgot(notice = ""): void {
             <p class="field__note" data-note="email"></p>
           </div>
           <button type="submit" class="primary" id="submitBtn">
-            <span class="primary__label">Отправить ссылку</span>
+            <span class="primary__label">${t("main.042")}</span>
             <span class="spinner" aria-hidden="true"></span>
           </button>
         </form>
@@ -492,7 +492,7 @@ function showForgot(notice = ""): void {
     const email = String(new FormData(form).get("email") ?? "").trim().toLowerCase();
     setError("");
     if (!isEmail(email)) {
-      setError("Похоже, в почте опечатка", "email");
+      setError(t("main.034"), "email");
       return;
     }
     submitBtn.classList.add("is-busy");
@@ -501,8 +501,8 @@ function showForgot(notice = ""): void {
       const sent = await post<CodeSent>("/auth/forgot", { email });
       showForgot(
         sent.devCode
-          ? `Dev-режим: письмо не отправлено. Токен: ${sent.devCode}`
-          : "Если такая почта есть, письмо уже в пути.",
+          ? `${t("main.043")} ${sent.devCode}`
+          : t("main.044"),
       );
     } catch (err) {
       setError(errorText(err), "email");
@@ -524,34 +524,34 @@ function showReset(token: string): void {
   ui.innerHTML = `
     <section class="auth">
       <div class="auth__panel">
-        <h1 class="auth__title">Новый пароль</h1>
-        <p class="auth__sub">Придумайте новый пароль. Все сессии на других устройствах завершатся.</p>
+        <h1 class="auth__title">${t("main.045")}</h1>
+        <p class="auth__sub">${t("main.046")}</p>
         <form id="resetForm" class="form" novalidate>
           <div class="field" data-field="password">
-            <label for="password">Новый пароль</label>
+            <label for="password">${t("main.045")}</label>
             <div class="input-wrap">
               <span class="input-icon">${ICON_LOCK}</span>
               <input id="password" name="password" type="password" required minlength="8" maxlength="200"
-                autocomplete="new-password" data-password placeholder="минимум 8 символов">
-              <button type="button" class="reveal" data-reveal aria-label="Показать пароль" aria-pressed="false">${ICON_EYE}</button>
+                autocomplete="new-password" data-password placeholder="${t("main.013")}">
+              <button type="button" class="reveal" data-reveal aria-label="${t("main.015")}" aria-pressed="false">${ICON_EYE}</button>
             </div>
             <div class="strength" data-strength hidden>
               <div class="strength__bar"><span></span></div>
               <span class="strength__label"></span>
             </div>
-            <p class="caps" data-caps hidden>Caps Lock включён</p>
+            <p class="caps" data-caps hidden>${t("main.017")}</p>
           </div>
           <div class="field" data-field="confirm">
-            <label for="confirm">Повторите пароль</label>
+            <label for="confirm">${t("main.018")}</label>
             <div class="input-wrap">
               <span class="input-icon">${ICON_LOCK}</span>
               <input id="confirm" name="confirm" type="password" required minlength="8" maxlength="200"
-                autocomplete="new-password" placeholder="ещё раз">
-              <button type="button" class="reveal" data-reveal aria-label="Показать пароль" aria-pressed="false">${ICON_EYE}</button>
+                autocomplete="new-password" placeholder="${t("main.019")}">
+              <button type="button" class="reveal" data-reveal aria-label="${t("main.015")}" aria-pressed="false">${ICON_EYE}</button>
             </div>
           </div>
           <button type="submit" class="primary" id="submitBtn">
-            <span class="primary__label">Сохранить пароль</span>
+            <span class="primary__label">${t("main.047")}</span>
             <span class="spinner" aria-hidden="true"></span>
           </button>
         </form>
@@ -570,11 +570,11 @@ function showReset(token: string): void {
     const password = String(data.get("password") ?? "");
     setError("");
     if (password.length < 8) {
-      setError("Пароль должен быть не короче 8 символов", "password");
+      setError(t("main.035"), "password");
       return;
     }
     if (password !== String(data.get("confirm") ?? "")) {
-      setError("Пароли не совпадают", "password");
+      setError(t("main.033"), "password");
       return;
     }
     submitBtn.classList.add("is-busy");
@@ -582,7 +582,7 @@ function showReset(token: string): void {
     try {
       await post("/auth/reset", { token, password });
       history.replaceState(null, "", location.pathname);
-      showAuth("login", "Пароль обновлён. Войдите с новым паролем.");
+      showAuth("login", t("main.048"));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -606,9 +606,9 @@ function showCode(email: string, devCode?: string): void {
   ui.innerHTML = `
     <section class="auth">
       <div class="auth__panel">
-        <button type="button" class="back" id="back">${ICON_BACK}<span>Изменить почту</span></button>
-        <h1 class="auth__title">Проверьте почту</h1>
-        <p class="auth__sub">Код из шести цифр отправлен на <b>${esc(email)}</b></p>
+        <button type="button" class="back" id="back">${ICON_BACK}<span>${t("main.049")}</span></button>
+        <h1 class="auth__title">${t("main.050")}</h1>
+        <p class="auth__sub">${t("main.051")} <b>${esc(email)}</b></p>
         ${devHint(devCode)}
         <form id="codeForm" class="form" novalidate>
           <div class="code" id="codeCells">
@@ -616,18 +616,18 @@ function showCode(email: string, devCode?: string): void {
               .map(
                 (i) =>
                   `<input class="code__cell" inputmode="numeric" maxlength="1" pattern="[0-9]" data-i="${i}"
-                    aria-label="Цифра ${i + 1}" ${i === 0 ? "autofocus" : ""}>`,
+                    aria-label="${t("main.052")} ${i + 1}" ${i === 0 ? "autofocus" : ""}>`,
               )
               .join("")}
           </div>
           <button type="submit" class="primary" id="submitBtn">
-            <span class="primary__label">Подтвердить</span>
+            <span class="primary__label">${t("main.053")}</span>
             <span class="spinner" aria-hidden="true"></span>
           </button>
         </form>
         <div class="code__foot">
           <button type="button" class="link-inline" id="resend" disabled>
-            Отправить снова<span class="countdown" id="countdown"> · 60</span>
+            ${t("main.054")}<span class="countdown" id="countdown"> · 60</span>
           </button>
         </div>
         <p class="error" id="err"></p>
@@ -681,7 +681,7 @@ function showCode(email: string, devCode?: string): void {
   async function submit(): Promise<void> {
     const code = value();
     if (code.length !== 6) {
-      setError("Введите все шесть цифр");
+      setError(t("main.055"));
       return;
     }
     setError("");
@@ -715,7 +715,7 @@ function showCode(email: string, devCode?: string): void {
     try {
       const sent = await post<CodeSent>("/auth/resend", { email });
       showCode(email, sent.devCode);
-      setError("Новый код отправлен");
+      setError(t("main.056"));
     } catch (err) {
       setError(errorText(err));
       resend.disabled = false;
@@ -744,19 +744,19 @@ function showIslands(): void {
   ui.innerHTML = `
     <aside class="picker">
       <header class="picker__head">
-        <h1>Выберите остров</h1>
-        <p class="hint">Он станет вашим домом. Выбрать можно один раз.</p>
+        <h1>${t("main.057")}</h1>
+        <p class="hint">${t("main.058")}</p>
       </header>
       <div class="island-list">${cards}</div>
       <div class="details" id="details"></div>
       <div class="picker__foot">
         <button type="button" id="confirmIsland" class="primary">
-          <span class="primary__label">Выбрать этот остров</span>
+          <span class="primary__label">${t("main.059")}</span>
           <span class="spinner" aria-hidden="true"></span>
         </button>
-        <p class="picker__warning">Передумать потом нельзя</p>
+        <p class="picker__warning">${t("main.060")}</p>
         <p class="error" id="err"></p>
-        <button type="button" id="logout" class="link">Выйти</button>
+        <button type="button" id="logout" class="link">${t("main.061")}</button>
       </div>
     </aside>`;
 
@@ -784,11 +784,11 @@ function showIslands(): void {
       <div class="tiles">${tiles}</div>
       <div class="perk perk--bonus">
         <span class="perk__icon">${ICON_CHECK}</span>
-        <div><span class="perk__title">Бонус</span>${esc(info.bonus)}</div>
+        <div><span class="perk__title">${t("main.062")}</span>${esc(info.bonus)}</div>
       </div>
       <div class="perk perk--minus">
         <span class="perk__icon">${ICON_WARN}</span>
-        <div><span class="perk__title">Минус</span>${esc(info.minus)}</div>
+        <div><span class="perk__title">${t("main.063")}</span>${esc(info.minus)}</div>
       </div>`;
     details.classList.remove("is-swapping");
     void details.offsetWidth;
@@ -907,7 +907,7 @@ function showIsland(islandId: string): void {
       <div class="hud__res" id="hudRes"></div>
       <div class="hud__right">
         <span class="hud__clock" id="gameClock">--:--</span>
-        <button type="button" id="menuToggle" class="hud__icon" aria-label="Меню" aria-expanded="false">
+        <button type="button" id="menuToggle" class="hud__icon" aria-label="${t("main.064")}" aria-expanded="false">
           ${ICON_GEAR}
         </button>
       </div>
@@ -918,19 +918,19 @@ function showIsland(islandId: string): void {
         <span class="menu__nick" id="menuNick"></span>
         <span class="menu__island">${esc(island.name)}</span>
       </div>
-      <button type="button" class="menu__item" data-act="profile">${ICON_USER_CIRCLE}<span>Мой профиль</span></button>
-      <button type="button" class="menu__item" data-act="settings">${ICON_GEAR}<span>Настройки</span></button>
-      <button type="button" class="menu__item menu__item--danger" data-act="logout">${ICON_BACK}<span>Выйти</span></button>
+      <button type="button" class="menu__item" data-act="profile">${ICON_USER_CIRCLE}<span>${t("main.065")}</span></button>
+      <button type="button" class="menu__item" data-act="settings">${ICON_GEAR}<span>${t("main.066")}</span></button>
+      <button type="button" class="menu__item menu__item--danger" data-act="logout">${ICON_BACK}<span>${t("main.061")}</span></button>
     </div>
 
     <button type="button" class="build-exit" data-act="done" hidden>
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>Выйти из режима строительства</span>
+      <span>${t("main.067")}</span>
     </button>
 
     <button type="button" class="battle-toggle" data-act="battle" aria-pressed="false" hidden>
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></svg>
-      <span>Просмотр боя</span>
+      <span>${t("main.068")}</span>
     </button>
 
     <div class="bld-host" id="bldHost"></div>
@@ -1035,7 +1035,7 @@ function showIsland(islandId: string): void {
 
   /** Каких ресурсов не хватает на стройку. Пустой список — хватает всего. */
   const missingResources = (cost: Partial<Record<string, number>>) => {
-    const names: Record<string, string> = { wood: "дерево", cloth: "ткань", metal: "металл", provisions: "провизия", gold: "золото" };
+    const names: Record<string, string> = { wood: t("main.069"), cloth: t("main.070"), metal: t("main.071"), provisions: t("main.072"), gold: t("main.073") };
     const have = panel.resources as Record<string, number>;
     return Object.entries(cost)
       .filter(([k, need]) => (have[k] ?? 0) < (need ?? 0))
@@ -1194,7 +1194,7 @@ function showIsland(islandId: string): void {
     const leftEl = document.querySelector<HTMLElement>(".bld__progress-left");
     if (leftEl) {
       const rest = Math.max(0, duration - passed);
-      leftEl.textContent = rest <= 0 ? "готово" : formatCountdown(rest);
+      leftEl.textContent = rest <= 0 ? t("main.074") : formatCountdown(rest);
     }
   };
   window.setInterval(updateBuildingProgress, 250);
@@ -1391,9 +1391,9 @@ function showIsland(islandId: string): void {
         const item = panel.decor.find((d) => d.kind === kind);
         if (!item) return;
         askConfirm({
-          title: `Купить «${DECOR_LABEL[kind] ?? item.name}»?`,
-          text: `Спишется ${item.price} золота. Декор появится в панели, его можно будет поставить.`,
-          ok: "Купить",
+          title: `${t("main.075")}${DECOR_LABEL[kind] ?? item.name}»?`,
+          text: `${t("main.076")} ${item.price} ${t("main.077")}`,
+          ok: t("main.078"),
           onOk: async () => {
             await authed("POST", "/me/shop/decor", { kind, count: 1 });
             await reloadPlayer();
@@ -1482,21 +1482,21 @@ function showIsland(islandId: string): void {
         const cs = cardStateOf(item, panel);
 
         if (cs === "locked") {
-          setError(`${item.name} откроется на ${item.unlockAt} уровне ратуши`);
+          setError(`${item.name} ${t("main.079")} ${item.unlockAt} ${t("main.080")}`);
           return;
         }
         if (cs === "limit") {
-          setError(`${item.name}: все построены`);
+          setError(`${item.name}${t("main.081")}`);
           return;
         }
         if (cs === "no-builders") {
-          setError("Все строители заняты, подождите");
+          setError(t("main.082"));
           return;
         }
         // Нехватка ресурсов видна сразу: не берём здание в руку, а называем, чего не хватает.
         const missing = missingResources(item.cost);
         if (missing.length > 0) {
-          setError(`Не хватает: ${missing.map((m) => `${m.name} ${m.need} (есть ${m.have})`).join(", ")}`);
+          setError(`${t("main.083")} ${missing.map((m) => `${m.name} ${m.need} ${t("main.084")} ${m.have})`).join(", ")}`);
           return;
         }
 
@@ -1541,10 +1541,10 @@ function showIsland(islandId: string): void {
   let battleFocus: string | null = null;
 
   const SHOOTER_LABEL: Record<string, string> = {
-    tower: "Башня",
-    battery: "Пушечная батарея",
-    mortar: "Мортира",
-    fort: "Форт",
+    tower: t("main.085"),
+    battery: t("main.086"),
+    mortar: t("main.087"),
+    fort: t("main.088"),
   };
 
   const battleListEl = (): HTMLElement => {
@@ -1589,7 +1589,7 @@ function showIsland(islandId: string): void {
       const busy = b.status !== "ready";
       return `<button type="button" class="battle-list__row${on}${busy ? " is-busy" : ""}" data-battle="${b.id}">
         <span class="battle-list__name">${b.anchorI}·${b.anchorJ}</span>
-        <span class="battle-list__lvl">${busy ? busyWord(b) : `ур. ${b.level}`}</span>
+        <span class="battle-list__lvl">${busy ? busyWord(b) : `${t("main.089")} ${b.level}`}</span>
       </button>`;
     };
     const groupHtml = (g: { kind: string; items: BuildingDto[] }) => {
@@ -1605,14 +1605,14 @@ function showIsland(islandId: string): void {
     const left = groups.filter((g) => g.kind === "tower" || g.kind === "battery");
     const right = groups.filter((g) => g.kind !== "tower" && g.kind !== "battery");
     el.innerHTML = `
-      <header class="battle-list__head"><span>Стреляющие</span></header>
+      <header class="battle-list__head"><span>${t("main.090")}</span></header>
       ${
         groups.length
           ? `<div class="battle-list__cols">
               <div class="battle-list__col">${left.map(groupHtml).join("")}</div>
               <div class="battle-list__col">${right.map(groupHtml).join("")}</div>
             </div>`
-          : `<p class="battle-list__empty">Пока нет построенных башен, батарей, мортир или фортов.</p>`
+          : `<p class="battle-list__empty">${t("main.091")}</p>`
       }`;
     el.querySelectorAll<HTMLButtonElement>("[data-battle]").forEach((btn) => {
       btn.onclick = () => {
@@ -1645,7 +1645,7 @@ function showIsland(islandId: string): void {
 
   /** Слово о занятости здания для списка и окна: строится или улучшается. */
   function busyWord(b: BuildingDto): string {
-    return b.level > 0 ? "улучшается" : "строится";
+    return b.level > 0 ? t("main.092") : t("main.093");
   }
 
   /** Окно выбранного здания: уровень, дальность, кнопка улучшения. Не закрывает режимы. */
@@ -1665,15 +1665,15 @@ function showIsland(islandId: string): void {
     const busy = b.status !== "ready";
     box.innerHTML = `
       <header class="battle-info__head"><span>${esc(name)}</span>
-        <button type="button" class="battle-info__close" aria-label="Закрыть">×</button></header>
+        <button type="button" class="battle-info__close" aria-label="${t("main.094")}">×</button></header>
       <div class="battle-info__rows">
-        <div><span>Уровень</span><b>${b.level}</b></div>
-        <div><span>Дальность</span><b>${range} кл.</b></div>
-        <div><span>Клетка</span><b>${b.anchorI}·${b.anchorJ}</b></div>
+        <div><span>${t("main.095")}</span><b>${b.level}</b></div>
+        <div><span>${t("main.096")}</span><b>${range} ${t("main.097")}</b></div>
+        <div><span>${t("main.098")}</span><b>${b.anchorI}·${b.anchorJ}</b></div>
       </div>
-      ${busy ? `<p class="battle-info__note">Не стреляет, пока ${busyWord(b)}.</p>` : ""}
+      ${busy ? `<p class="battle-info__note">${t("main.099")} ${busyWord(b)}.</p>` : ""}
       <button type="button" class="battle-info__up" data-up="${b.id}" ${busy ? "disabled" : ""}>
-        ${busy ? "Идёт стройка" : `Улучшить до ур. ${b.level + 1}`}
+        ${busy ? t("main.100") : `${t("main.101")} ${b.level + 1}`}
       </button>`;
     box.querySelector<HTMLButtonElement>(".battle-info__close")?.addEventListener("click", () => {
       battleFocus = null;
@@ -1806,12 +1806,12 @@ function showIsland(islandId: string): void {
     const fmt = (n: number) => n.toLocaleString("ru-RU");
 
     const items: Array<[string, string, number, boolean]> = [
-      [t("res.wood"), "Дерево", r.wood ?? 0, true],
-      [t("res.cloth"), "Ткань", r.cloth ?? 0, true],
-      [t("res.metal"), "Металл", r.metal ?? 0, true],
-      [t("res.provisions"), "Провизия", r.provisions ?? 0, true],
-      [t("res.gold"), "Золото", r.gold ?? 0, true],
-      [t("res.dubloons"), "Дублоны", r.dubloons ?? 0, false],
+      [t("res.wood"), t("main.102"), r.wood ?? 0, true],
+      [t("res.cloth"), t("main.103"), r.cloth ?? 0, true],
+      [t("res.metal"), t("main.104"), r.metal ?? 0, true],
+      [t("res.provisions"), t("main.105"), r.provisions ?? 0, true],
+      [t("res.gold"), t("main.106"), r.gold ?? 0, true],
+      [t("res.dubloons"), t("main.107"), r.dubloons ?? 0, false],
     ];
 
     const res = items
@@ -1824,7 +1824,7 @@ function showIsland(islandId: string): void {
           ? `<span class="hud__fill" style="width:${pct.toFixed(1)}%"></span>`
           : "";
         return `<span class="hud__item${full ? " is-full" : ""}${hasLimit ? " has-limit" : ""}" title="${name}${
-          hasLimit ? ` — ${pct.toFixed(0)}% склада` : ""
+          hasLimit ? ` — ${pct.toFixed(0)}${t("main.108")}` : ""
         }">
           <i class="hud__ico" aria-hidden="true">${icon}</i>
           <span class="hud__val">${shown}</span>
@@ -1836,7 +1836,7 @@ function showIsland(islandId: string): void {
     const b = panel.builders;
     box.innerHTML =
       res +
-      `<span class="hud__item hud__item--builders${b.used >= b.total ? " is-full" : ""}" title="${t("hud.builders.title")} / всего">
+      `<span class="hud__item hud__item--builders${b.used >= b.total ? " is-full" : ""}" title="${t("hud.builders.title")} ${t("main.109")}">
         <i aria-hidden="true">🔨</i>${b.total - b.used}/${b.total}
       </span>`;
   };
@@ -1925,7 +1925,7 @@ function showIsland(islandId: string): void {
     } catch (err) {
       console.error("reloadContracts:", err);
       const timedOut = err instanceof Error && err.message === "timeout";
-      panel.contractsError = timedOut ? "сервер не ответил за 8 секунд" : "не удалось получить данные с сервера";
+      panel.contractsError = timedOut ? t("main.110") : t("main.111");
       drawPanel();
     } finally {
       contractsLoading = false;
@@ -2001,7 +2001,7 @@ function showIsland(islandId: string): void {
       if (shipMessages[err.code]) return shipMessages[err.code]!;
       if (err.code === "needs_townhall") return MESSAGES.needs_townhall!;
       if (err.code === "not_unlocked") return MESSAGES.not_unlocked!;
-      if (err.code === t("ship.fleet_limit")) return "Достигнут лимит флота";
+      if (err.code === t("ship.fleet_limit")) return t("main.112");
       if (err.code === "not_enough_resources") return MESSAGES.not_enough_resources!;
     }
     return errorText(err);
@@ -2190,8 +2190,8 @@ function showIsland(islandId: string): void {
     const id = scene.selectedBuilding();
     if (!id) return false;
     const kind = scene.buildingKindOf(id);
-    const name = defOf(kind)?.name ?? "постройку";
-    if (!window.confirm(`Убрать «${name}»? Это нельзя отменить.`)) return false;
+    const name = defOf(kind)?.name ?? t("main.113");
+    if (!window.confirm(`${t("main.114")}${name}${t("main.115")}`)) return false;
     void persistRemove(id);
     return true;
   };
@@ -2228,7 +2228,7 @@ function showIsland(islandId: string): void {
       <h4 class="confirm__title">${esc(opts.title)}</h4>
       <p class="confirm__text">${esc(opts.text)}</p>
       <div class="confirm__actions">
-        <button type="button" class="confirm__cancel">Отмена</button>
+        <button type="button" class="confirm__cancel">${t("main.116")}</button>
         <button type="button" class="confirm__ok">${esc(opts.ok)}</button>
       </div>
     </div>`;
@@ -2442,7 +2442,7 @@ function showIsland(islandId: string): void {
     if (panel.building || panel.noBuilders) {
       // Обновляем только строку таймера в подвале: полная перерисовка сбивала бы прокрутку.
       const timer = panelEl.querySelector<HTMLElement>(".panel__building, .panel__warn");
-      if (timer && panel.building) timer.textContent = `строится: ${panel.building.name} · ${untilText(panel.building.finishesAt)}`;
+      if (timer && panel.building) timer.textContent = `${t("main.117")} ${panel.building.name} · ${untilText(panel.building.finishesAt)}`;
     }
     // Отсчёт в карточке верфи: время берём из атрибута, чтобы не перерисовывать панель целиком.
     const shipTimer = panelEl.querySelector<HTMLElement>("[data-build-until]");
@@ -2498,15 +2498,15 @@ async function render(): Promise<void> {
     <section class="sheet">
       <div class="sheet__panel">
         <header class="sheet__head">
-          <h1 class="sheet__title">Мой профиль</h1>
-          <button type="button" class="sheet__close" id="sheetClose" aria-label="Закрыть">×</button>
+          <h1 class="sheet__title">${t("main.065")}</h1>
+          <button type="button" class="sheet__close" id="sheetClose" aria-label="${t("main.094")}">×</button>
         </header>
-        <div class="sheet__row"><span>Ник</span><b>${esc(me?.nickname ?? "—")}</b></div>
-        <div class="sheet__row"><span>Почта</span><b>${esc(me?.email ?? "—")}</b></div>
-        <div class="sheet__row"><span>Остров</span><b>${esc(island?.name ?? "не выбран")}</b></div>
-        <div class="sheet__row"><span>Построек</span><b>${scene.buildingCount()}</b></div>
-        <div class="sheet__row"><span>Время на острове</span><b id="profileClock">${formatGameTime(scene.hours)}</b></div>
-        <p class="sheet__note">Скорость времени: 1 игровой час — 10 реальных минут.</p>
+        <div class="sheet__row"><span>${t("main.118")}</span><b>${esc(me?.nickname ?? "—")}</b></div>
+        <div class="sheet__row"><span>${t("main.011")}</span><b>${esc(me?.email ?? "—")}</b></div>
+        <div class="sheet__row"><span>${t("main.119")}</span><b>${esc(island?.name ?? t("main.120"))}</b></div>
+        <div class="sheet__row"><span>${t("main.121")}</span><b>${scene.buildingCount()}</b></div>
+        <div class="sheet__row"><span>${t("main.122")}</span><b id="profileClock">${formatGameTime(scene.hours)}</b></div>
+        <p class="sheet__note">${t("main.123")}</p>
       </div>
     </section>`;
 
@@ -2522,22 +2522,22 @@ async function renderSettings(): Promise<void> {
     <section class="sheet">
       <div class="sheet__panel">
         <header class="sheet__head">
-          <h1 class="sheet__title">Настройки</h1>
-          <button type="button" class="sheet__close" id="sheetClose" aria-label="Закрыть">×</button>
+          <h1 class="sheet__title">${t("main.066")}</h1>
+          <button type="button" class="sheet__close" id="sheetClose" aria-label="${t("main.094")}">×</button>
         </header>
 
         <div class="sheet__group">
-          <span class="sheet__label">Скорость времени</span>
+          <span class="sheet__label">${t("main.124")}</span>
           <div class="seg" data-seg="speed">
-            <button type="button" data-v="1">Обычная</button>
-            <button type="button" data-v="60">Ускоренная ×60</button>
+            <button type="button" data-v="1">${t("main.125")}</button>
+            <button type="button" data-v="60">${t("main.126")}</button>
           </div>
-          <p class="sheet__note">Ускорение нужно, чтобы посмотреть сутки за четыре минуты. В игре оно будет выключено.</p>
+          <p class="sheet__note">${t("main.127")}</p>
         </div>
 
         <div class="sheet__group">
-          <span class="sheet__label">Время сейчас</span>
-          <div class="sheet__row"><span>Игровые часы</span><b id="settingsClock">${formatGameTime(scene.hours)}</b></div>
+          <span class="sheet__label">${t("main.128")}</span>
+          <div class="sheet__row"><span>${t("main.129")}</span><b id="settingsClock">${formatGameTime(scene.hours)}</b></div>
         </div>
       </div>
     </section>`;
@@ -2611,7 +2611,7 @@ async function start(): Promise<void> {
     await enterAfterLogin();
   } catch {
     clearSession();
-    showAuth("register", "Сессия истекла, войдите снова");
+    showAuth("register", t("main.130"));
   }
 }
 
