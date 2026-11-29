@@ -1,4 +1,5 @@
 import { PREVIEW_ISLANDS, getIsland } from "@buhta/shared/island";
+import { t } from "@buhta/shared/i18n";
 import type { ShipKind } from "@buhta/shared/shipKinds";
 import { storageLimitBonus } from "@buhta/shared/research";
 import { buildingWindowHtml, buildDuration, type BuildingView } from "./buildingWindow";
@@ -85,38 +86,38 @@ const scrim = document.getElementById("scrim") as HTMLDivElement;
 let debugPanel: DebugPanel | null = null;
 
 const MESSAGES: Record<string, string> = {
-  invalid_credentials: "Неверная почта или пароль",
-  invalid_code: "Неверный код",
-  invalid_or_expired_code: "Код истёк или не найден. Запросите новый",
-  too_many_attempts: "Слишком много неверных попыток. Запросите новый код позже",
-  too_many_requests: "Слишком часто. Подождите минуту",
-  email_not_verified: "Почта не подтверждена",
-  invalid_input: "Проверьте почту и пароль (пароль минимум 8 символов)",
-  unauthorized: "Сессия истекла, войдите снова",
-  island_already_chosen: "Остров уже выбран",
-  email_already_registered: "Эта почта уже зарегистрирована. Войдите или сбросьте пароль",
-  invalid_reset_token: "Ссылка сброса недействительна или истекла",
-  not_enough_resources: "Не хватает ресурсов для постройки",
-  limit_reached: "Лимит этого здания исчерпан",
-  needs_townhall: "Сначала поставьте ратушу",
-  needs_water: "Нужна вода рядом: поставьте у берега",
-  not_unlocked: "Это здание откроется на более высоком уровне ратуши",
-  no_builders: "Все строители заняты, дождитесь освобождения",
-  cell_occupied: "Здесь уже стоит другое здание",
-  not_buildable: "Здесь нельзя строить: вода или склон",
-  no_decor_in_panel: "Такого декора нет в панели: купите в магазине",
-  still_building: "Здание ещё строится",
-  max_level: "Здание уже на максимальном уровне",
-  not_upgradable: "Этот объект нельзя улучшить",
-  building_not_found: "Здание не найдено, список обновлён",
-  not_removable: "Это здание нельзя убрать с острова",
+  invalid_credentials: t("error.invalid_credentials"),
+  invalid_code: t("error.invalid_code"),
+  invalid_or_expired_code: t("error.code_expired"),
+  too_many_attempts: t("error.too_many_attempts"),
+  too_many_requests: t("error.rate_limited"),
+  email_not_verified: t("error.email_not_verified"),
+  invalid_input: t("error.invalid_input"),
+  unauthorized: t("error.session_expired"),
+  island_already_chosen: t("error.island_taken"),
+  email_already_registered: t("error.email_taken"),
+  invalid_reset_token: t("error.reset_link_invalid"),
+  not_enough_resources: t("error.not_enough_resources"),
+  limit_reached: t("error.building_limit"),
+  needs_townhall: t("error.townhall_required"),
+  needs_water: t("error.water_required"),
+  not_unlocked: t("error.locked_by_townhall"),
+  no_builders: t("error.builders_busy"),
+  cell_occupied: t("error.tile_occupied"),
+  not_buildable: t("error.terrain_blocked"),
+  no_decor_in_panel: t("error.decor_not_in_panel"),
+  still_building: t("error.building_in_progress"),
+  max_level: t("error.max_level"),
+  not_upgradable: t("error.not_upgradable"),
+  building_not_found: t("error.building_missing"),
+  not_removable: t("error.cannot_remove"),
 };
 
 type AuthTheme = "window" | "clean";
 
 function errorText(err: unknown): string {
-  if (err instanceof ApiError) return MESSAGES[err.code] ?? "Что-то пошло не так";
-  return "Сервер недоступен, попробуйте позже";
+  if (err instanceof ApiError) return MESSAGES[err.code] ?? t("error.unknown");
+  return t("error.unreachable");
 }
 
 function esc(text: string): string {
@@ -1805,12 +1806,12 @@ function showIsland(islandId: string): void {
     const fmt = (n: number) => n.toLocaleString("ru-RU");
 
     const items: Array<[string, string, number, boolean]> = [
-      ["🪵", "Дерево", r.wood ?? 0, true],
-      ["🧵", "Ткань", r.cloth ?? 0, true],
-      ["⚙", "Металл", r.metal ?? 0, true],
-      ["🍖", "Провизия", r.provisions ?? 0, true],
-      ["🪙", "Золото", r.gold ?? 0, true],
-      ["💎", "Дублоны", r.dubloons ?? 0, false],
+      [t("res.wood"), "Дерево", r.wood ?? 0, true],
+      [t("res.cloth"), "Ткань", r.cloth ?? 0, true],
+      [t("res.metal"), "Металл", r.metal ?? 0, true],
+      [t("res.provisions"), "Провизия", r.provisions ?? 0, true],
+      [t("res.gold"), "Золото", r.gold ?? 0, true],
+      [t("res.dubloons"), "Дублоны", r.dubloons ?? 0, false],
     ];
 
     const res = items
@@ -1835,7 +1836,7 @@ function showIsland(islandId: string): void {
     const b = panel.builders;
     box.innerHTML =
       res +
-      `<span class="hud__item hud__item--builders${b.used >= b.total ? " is-full" : ""}" title="Строители: свободны / всего">
+      `<span class="hud__item hud__item--builders${b.used >= b.total ? " is-full" : ""}" title="${t("hud.builders.title")} / всего">
         <i aria-hidden="true">🔨</i>${b.total - b.used}/${b.total}
       </span>`;
   };
@@ -1903,7 +1904,7 @@ function showIsland(islandId: string): void {
       console.error("reloadFleet:", err);
       const timedOut = err instanceof Error && err.message === "timeout";
       // Молчаливый сбой оставлял вкладку на «Флот загружается» навсегда — говорим прямо.
-      panel.fleetError = timedOut ? "сервер не ответил за 8 секунд" : "не удалось получить данные с сервера";
+      panel.fleetError = timedOut ? t("error.timeout") : t("error.fetch_failed");
       drawPanel();
     } finally {
       fleetLoading = false;
@@ -1935,10 +1936,10 @@ function showIsland(islandId: string): void {
   const contractErrorText = (err: unknown): string => {
     if (err instanceof ApiError) {
       const messages: Record<string, string> = {
-        not_done: "Контракт ещё не выполнен",
-        already_claimed: "Награда уже получена",
-        unknown_contract: "Такого контракта нет",
-        contract_not_found: "Контракт не найден, откройте вкладку заново",
+        not_done: t("contract.not_completed"),
+        already_claimed: t("contract.reward_taken"),
+        unknown_contract: t("contract.missing"),
+        contract_not_found: t("contract.not_found"),
       };
       if (messages[err.code]) return messages[err.code]!;
     }
@@ -1988,19 +1989,19 @@ function showIsland(islandId: string): void {
   const shipErrorText = (err: unknown): string => {
     if (err instanceof ApiError) {
       const shipMessages: Record<string, string> = {
-        no_shipyard: "Нужна достроенная верфь",
-        shipyard_building: "Верфь ещё строится",
-        shipyard_busy: "Верфь занята: дождитесь окончания постройки",
-        build_not_found: "Заказ не найден, список обновлён",
-        ship_not_found: "Корабль не найден",
-        ship_not_docked: "Корабль сейчас в рейсе или ремонте",
-        bad_name: "Имя: от 1 до 32 символов",
-        unknown_kind: "Неизвестный корабль",
+        no_shipyard: t("ship.shipyard_missing"),
+        shipyard_building: t("ship.shipyard_building"),
+        shipyard_busy: t("ship.shipyard_busy"),
+        build_not_found: t("ship.order_missing"),
+        ship_not_found: t("ship.not_found"),
+        ship_not_docked: t("ship.busy"),
+        bad_name: t("ship.name_invalid"),
+        unknown_kind: t("ship.unknown"),
       };
       if (shipMessages[err.code]) return shipMessages[err.code]!;
       if (err.code === "needs_townhall") return MESSAGES.needs_townhall!;
       if (err.code === "not_unlocked") return MESSAGES.not_unlocked!;
-      if (err.code === "limit_reached") return "Достигнут лимит флота";
+      if (err.code === t("ship.fleet_limit")) return "Достигнут лимит флота";
       if (err.code === "not_enough_resources") return MESSAGES.not_enough_resources!;
     }
     return errorText(err);
@@ -2254,7 +2255,7 @@ function showIsland(islandId: string): void {
     const el = document.createElement("div");
     el.className = "decor-badge";
     el.innerHTML = `<span>${esc(BUILDING_DEFS[kind]?.name ?? kind)}</span>
-      <button type="button" class="decor-badge__btn">Убрать в панель</button>`;
+      <button type="button" class="decor-badge__btn">${t("decor.badge.remove")}</button>`;
     el.querySelector("button")!.onclick = () => {
       void (async () => {
         try {

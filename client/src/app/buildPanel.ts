@@ -1,4 +1,5 @@
 import { SITING_TEXT } from "@buhta/shared/siting";
+import { t, tn } from "@buhta/shared/i18n";
 import { formatCountdown, formatDuration } from "@buhta/shared/duration";
 import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { costFor, buildSeconds } from "@buhta/shared/buildingKinds";
@@ -167,28 +168,28 @@ export interface PanelState {
 }
 
 const TAB_NAMES: Record<PanelTab, string> = {
-  build: "Строить",
-  fleet: "Флот",
-  contracts: "Контракты",
-  shop: "Магазин",
+  build: t("tab.build"),
+  fleet: t("tab.fleet"),
+  contracts: t("tab.contracts"),
+  shop: t("tab.shop"),
 };
 
 /** Названия декора для магазина: вид → подпись. */
 
 export const DECOR_LABEL: Record<string, string> = {
-  decor_palm: "Пальма",
-  decor_statue: "Статуя",
-  decor_fountain: "Фонтан",
-  decor_lamp: "Фонарный столб",
+  decor_palm: t("decor.palm"),
+  decor_statue: t("decor.statue"),
+  decor_fountain: t("decor.fountain"),
+  decor_lamp: t("decor.lamp"),
 };
 
 const CATEGORY_NAMES: Record<BuildingCategory | "all", string> = {
-  all: "Все",
-  production: "Производство",
-  fleet: "Флот",
-  defense: "Оборона",
-  scouting: "Разведка",
-  decor: "Декор",
+  all: t("cat.all"),
+  production: t("cat.production"),
+  fleet: t("cat.fleet"),
+  defense: t("cat.defense"),
+  scouting: t("cat.scout"),
+  decor: t("cat.decor"),
 };
 
 /**
@@ -222,11 +223,11 @@ const LOCK_ICON = `<svg class="card__lock" viewBox="0 0 24 24" aria-hidden="true
 
 /** Названия ресурсов для подсказки. */
 const RES_LABEL: Record<string, string> = {
-  wood: "дерево",
-  cloth: "ткань",
-  metal: "металл",
-  provisions: "провизия",
-  gold: "золото",
+  wood: t("res.wood.lc"),
+  cloth: t("res.cloth.lc"),
+  metal: t("res.metal.lc"),
+  provisions: t("res.provisions.lc"),
+  gold: t("res.gold.lc"),
 };
 
 /** Стрелка вниз: панель сворачивается, стрелка поворачивается через CSS. */
@@ -263,17 +264,17 @@ function contractsHtml(state: PanelState): string {
     return state.contractsError
       ? `<p class="panel__empty">Контракты не загрузились: ${esc(state.contractsError)}</p>
         <button type="button" class="fleet__cancel" data-contracts-retry="1">Повторить</button>`
-      : `<p class="panel__empty">Контракты загружаются</p>`;
+      : t("contracts.loading");
   }
 
   const cards = c.contracts
     .map((k) => {
       const cls = k.claimed ? "contract contract--claimed" : k.done ? "contract contract--done" : "contract";
-      const status = k.claimed ? "получено" : k.done ? "выполнено" : "не выполнено";
+      const status = k.claimed ? t("contract.status.received") : k.done ? t("contract.status.done") : t("contract.status.pending");
       const footer = k.claimable
-        ? `<button type="button" class="contract__claim" data-contract="${esc(k.kind)}">Забрать</button>`
+        ? `<button type="button" class="contract__claim" data-contract="${esc(k.kind)}">${t("contract.claim")}</button>`
         : k.claimed
-          ? `<span class="contract__flag">награда получена</span>`
+          ? t("contract.flag_claimed")
           : `<span class="contract__flag">${esc(k.goal)}</span>`;
       return `<article class="${cls}">
         <div class="contract__head"><span class="contract__title">${esc(k.title)}</span>
@@ -288,7 +289,7 @@ function contractsHtml(state: PanelState): string {
 
   const daily = `<article class="contract contract--locked">
       <div class="contract__head"><span class="contract__title">${esc(c.daily.title)}</span>
-        <span class="contract__status">закрыто</span></div>
+        <span class="contract__status">${t("contract.closed")}</span></div>
       <p class="contract__about">${esc(c.daily.about)}</p>
       <span class="contract__flag">${esc(c.daily.lockedReason)}</span>
     </article>`;
@@ -302,7 +303,7 @@ function fleetHtml(state: PanelState): string {
     return state.fleetError
       ? `<p class="panel__empty">Флот не загрузился: ${esc(state.fleetError)}</p>
         <button type="button" class="fleet__cancel" data-fleet-retry="1">Повторить</button>`
-      : `<p class="panel__empty">Флот загружается</p>`;
+      : t("fleet.loading");
   }
 
   const cards: string[] = [];
@@ -322,13 +323,13 @@ function fleetHtml(state: PanelState): string {
     const reason = locked
       ? `Нужна ратуша ${def.unlockAt} уровня`
       : noYard
-        ? "Нужна достроенная верфь"
+        ? t("fleet.need_shipyard")
         : busy
-          ? "Верфь занята"
+          ? t("fleet.shipyard_busy")
           : atLimit
             ? `Лимит флота: ${used} из ${f.limit}`
             : !enough
-              ? "Не хватает ресурсов"
+              ? t("fleet.not_enough_resources")
               : "";
     const canBuild = reason === "";
 
@@ -380,8 +381,8 @@ function fleetHtml(state: PanelState): string {
     f.ships.length === 0
       ? `<div class="fleet__empty">
            ${ANCHOR_ICON}
-           <p class="fleet__empty-title">У причала пусто</p>
-           <p class="fleet__empty-note">Закажите корабль на верфи — готовый шлюп встанет здесь сам.</p>
+           <p class="fleet__empty-title">${t("fleet.empty.title")}</p>
+           <p class="fleet__empty-note">${t("fleet.empty.note")}</p>
          </div>`
       : `<ul class="fleet__list">${f.ships
           .map((s) => {
@@ -424,11 +425,11 @@ function fleetHtml(state: PanelState): string {
 
 /** Короткие подписи ресурсов для карточек: полные названия не влезают. */
 const RESOURCE_SHORT: Record<string, string> = {
-  wood: "дер.",
-  cloth: "тк.",
-  metal: "мет.",
-  provisions: "пров.",
-  gold: "зол.",
+  wood: t("abbr.wood"),
+  cloth: t("abbr.cloth"),
+  metal: t("abbr.metal"),
+  provisions: t("abbr.provisions"),
+  gold: t("abbr.gold"),
 };
 
 /** Иконка корабля: простой силуэт парусника, чтобы не тянуть внешние картинки. */
@@ -439,7 +440,7 @@ const ANCHOR_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 
 function decorCardsHtml(state: PanelState): string {
   if (state.decor.length === 0) {
-    return `<p class="panel__empty">Декор пока не завезли</p>`;
+    return t("decor.empty");
   }
   // Как в строительстве: один ряд компактных карточек, подробности — в подсказке.
   return state.decor
@@ -629,11 +630,11 @@ export function researchHtml(view: ResearchView): string {
             ? `<button type="button" class="research__buy" data-research="${b.id}" ${view.gold >= next.gold ? "" : "disabled"}>
                  ${next.step} ступень · ${next.gold} золота${view.gold >= next.gold ? "" : " (не хватает)"}
                </button>`
-            : `<span class="research__done">все ступени открыты</span>`;
+            : t("research.all_steps");
           const rows = b.steps
             .map((st) => {
               const mark = st.state === "bought" ? "✓" : st.state === "next" ? "›" : "·";
-              const note = st.active ? "" : ` <i class="research__wait">ждёт системы</i>`;
+              const note = st.active ? "" : ` <i class="research__wait">${t("research.waiting")}</i>`;
               return `<li class="research__step research__step--${st.state}"><b>${mark}</b> ${esc(st.text)}${note}</li>`;
             })
             .join("");
@@ -645,7 +646,7 @@ export function researchHtml(view: ResearchView): string {
         })
         .join("")
     : `<p class="research__lock">Исследования открываются на 5-м уровне ратуши. Сейчас: ${view.townhallLevel}.</p>`;
-  return `<div class="research" role="dialog" aria-label="Исследования">
+  return `<div class="research" role="dialog" aria-label="${t("research.title")}">
     <div class="research__head"><span>Исследования</span>
       <button type="button" class="panel__close" data-act="research-close" title="Закрыть">×</button></div>
     <div class="research__body">${body}</div>
@@ -692,7 +693,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
   const cards =
     state.tab === "build"
       ? items.length + ownedDecor.length === 0
-        ? `<p class="panel__empty">В этой категории пока ничего нет</p>`
+        ? `<p class="panel__empty">${t("panel.empty_category")}</p>`
         : items.map((item) => cardHtml(item, state)).join("") + ownedDecorHtml(ownedDecor)
       : state.tab === "fleet"
         ? fleetHtml(state)
@@ -774,7 +775,7 @@ export function whyLocked(item: PanelItem, state: PanelState): string {
     return `Нужна ратуша ${item.unlockAt} уровня${state.townhallLevel > 0 ? `, у вас ${state.townhallLevel}` : ""}`;
   }
   if (item.limit !== null && item.built >= item.limit) return `Лимит: уже ${item.built} из ${item.limit}`;
-  if (state.noBuilders) return "Все строители заняты";
+  if (state.noBuilders) return t("panel.builders_busy");
   return "";
 }
 
@@ -784,7 +785,7 @@ export function decorTooltipHtml(d: PanelState["decor"][number], gold: number): 
   const canBuy = gold >= d.price;
   return `<div class="tip">
     <div class="tip__head"><span class="tip__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
-      <span class="tip__cat">Декор</span></div>
+      <span class="tip__cat">${t("tip.decor")}</span></div>
     ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
     <p class="tip__facts"><b>1</b> клетка · куплено <b>${d.purchased}</b> · в панели <b>${d.inPanel}</b></p>
     <p class="tip__cost"><b>◈ ${d.price}</b> золота ${canBuy ? "" : `<span>· не хватает ${d.price - gold}</span>`}</p>
@@ -814,8 +815,8 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
 
   // Факты — чипами: замок в строку не подмешиваем, он живёт в плашке причины.
   const facts = [
-    `<span class="tip__chip">${cells} ${cells === 1 ? "клетка" : cells < 5 ? "клетки" : "клеток"}</span>`,
-    item.needsWater ? `<span class="tip__chip">у воды</span>` : "",
+    `<span class="tip__chip">${cells} ${tn("unit.cells", cells)}</span>`,
+    item.needsWater ? t("tip.water") : "",
     item.limit !== null && item.limit > 0 ? `<span class="tip__chip">${item.built}/${item.limit}</span>` : "",
     `<span class="tip__chip">с ратуши ${item.unlockAt}</span>`,
   ].filter(Boolean).join("");
@@ -859,7 +860,7 @@ export function shipTooltipHtml(kind: string, state: PanelState): string {
 
   return `<div class="tip" role="tooltip">
     <div class="tip__head"><span class="tip__name">${esc(def.name)}</span>
-      <span class="tip__cat">корабль</span></div>
+      <span class="tip__cat">${t("tip.ship")}</span></div>
     <p class="tip__about">${esc(def.about)}</p>
     <p class="tip__facts">${facts}</p>
     ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${formatDuration(shipBuildSeconds(def.kind))}</span></p>` : ""}

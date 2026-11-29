@@ -1,3 +1,4 @@
+import { t } from "@buhta/shared/i18n";
 import { buildableCells, type IslandSpec } from "@buhta/shared/island";
 
 export interface StartIslandInfo {
@@ -7,27 +8,27 @@ export interface StartIslandInfo {
 
 export const START_ISLAND_INFO: Record<string, StartIslandInfo> = {
   classic: {
-    bonus: "Крепкий порт: ремонт кораблей в порту на 20% быстрее.",
-    minus: "Ремонт требует больше ресурсов: на 25% больше Дерева и Ткани.",
+    bonus: t("island.bonus.harbor"),
+    minus: t("island.malus.repair"),
   },
   elongated: {
-    bonus: "Склад: лимит хранения каждого ресурса +20%.",
-    minus: "Тяжёлый трюм: погрузка на корабль занимает на 20% дольше.",
+    bonus: t("island.bonus.warehouse"),
+    minus: t("island.malus.loading"),
   },
   twin: {
     bonus: "Надёжные контракты: награда за контракты +10% (ресурсами).",
-    minus: "Редкие материалы: шанс их добычи на рейсах −15%.",
+    minus: t("island.malus.rare"),
   },
   rocky: {
     bonus: "Богатый улов: +10% каждого ресурса с рейса.",
-    minus: "Дорогая стройка: здания на 10% дороже.",
+    minus: t("island.malus.build"),
   },
 };
 
 export function islandFacts(spec: IslandSpec): Array<[string, string]> {
   return [
-    ["Бухт", String(spec.bays.length)],
-    ["Изгибов берега", String(spec.waves.length)],
-    ["Клеток под застройку", String(buildableCells(40, spec).length)],
+    [t("island.fact.bays"), String(spec.bays.length)],
+    [t("island.fact.coast"), String(spec.waves.length)],
+    [t("island.fact.cells"), String(buildableCells(40, spec).length)],
   ];
 }

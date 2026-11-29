@@ -1,5 +1,6 @@
 /** Мелкие помощники для форм: показать пароль, оценить силу, следить за Caps Lock. */
 
+import { t } from "@buhta/shared/i18n";
 import { ICON_EYE, ICON_EYE_OFF } from "./icons";
 
 /**
@@ -14,7 +15,7 @@ export function bindPasswordToggle(root: ParentNode): void {
       const shown = input.type === "text";
       input.type = shown ? "password" : "text";
       button.innerHTML = shown ? ICON_EYE : ICON_EYE_OFF;
-      button.setAttribute("aria-label", shown ? "Показать пароль" : "Скрыть пароль");
+      button.setAttribute(t("form.show_password"), shown ? t("form.hide_password") : "Скрыть пароль");
       button.setAttribute("aria-pressed", String(!shown));
       input.focus({ preventScroll: true });
       const end = input.value.length;
@@ -37,7 +38,7 @@ export function passwordStrength(value: string): PasswordStrength {
   if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score++;
   if (/\d/.test(value) && /[^\w\s]/.test(value)) score++;
   if (value.length < 8) score = Math.min(score, 1);
-  const labels = ["Слишком короткий", "Слабый", "Средний", "Хороший", "Надёжный"];
+  const labels = [t("password.very_weak"), t("password.weak"), t("password.medium"), t("password.good"), t("password.strong")];
   return { score: Math.min(score, 4) as PasswordStrength["score"], label: labels[Math.min(score, 4)] };
 }
 
@@ -71,8 +72,8 @@ export function isNickname(value: string): boolean {
 /** Что не так с ником. Пустая строка — ник подходит. */
 export function nicknameProblem(value: string): string {
   if (!value) return "";
-  if (value.length < 3) return "Не короче 3 символов";
-  if (value.length > 16) return "Не длиннее 16 символов";
-  if (!isNickname(value)) return "Только буквы, цифры, дефис и подчёркивание";
+  if (value.length < 3) return t("nick.min");
+  if (value.length > 16) return t("nick.max");
+  if (!isNickname(value)) return t("nick.charset");
   return "";
 }

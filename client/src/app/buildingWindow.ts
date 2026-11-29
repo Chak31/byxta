@@ -6,6 +6,7 @@
  * а нажатия сообщает наружу через data-act.
  */
 
+import { t } from "@buhta/shared/i18n";
 import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
 import { BUILDING_DEFS, buildSeconds, costFor, type BuildingKind } from "@buhta/shared/buildingKinds";
 import { statsOf, type BuildingStat } from "@buhta/shared/buildingStats";
@@ -44,11 +45,11 @@ export interface BuildingView {
 }
 
 const RES_LABEL: Record<string, string> = {
-  wood: "дерево",
-  cloth: "ткань",
-  metal: "металл",
-  provisions: "провизия",
-  gold: "золото",
+  wood: t("res.wood.lc"),
+  cloth: t("res.cloth.lc"),
+  metal: t("res.metal.lc"),
+  provisions: t("res.provisions.lc"),
+  gold: t("res.gold.lc"),
 };
 
 function esc(text: string): string {
@@ -107,10 +108,10 @@ function islandBlockHtml(islandId: string): string {
   const facts = islandFacts(spec)
     .map(([k, v]) => `<div class="isl__fact"><span>${esc(k)}</span><b>${esc(v)}</b></div>`)
     .join("");
-  const bonus = info?.bonus ?? "Особых бонусов нет: остров ещё не описан.";
-  const minus = info?.minus ?? "Особых минусов нет.";
+  const bonus = info?.bonus ?? t("bld.bonus.none");
+  const minus = info?.minus ?? t("bld.malus.none");
   return `<section class="isl">
-    <header class="isl__head"><span class="isl__title">Ваш остров</span>
+    <header class="isl__head"><span class="isl__title">${t("bld.island.title")}</span>
       <span class="isl__name">${esc(spec.name)}</span></header>
     <div class="isl__facts">${facts}</div>
     <div class="isl__row isl__row--good"><i>▲</i><span>${esc(bonus)}</span></div>
@@ -125,7 +126,7 @@ function statsHtml(stats: BuildingStat[]): string {
     .map((st) => {
       const grows = st.next !== st.value;
       const arrow = grows ? `<span class="bld__arrow">→</span><b>${st.next}${st.unit ? ` ${st.unit}` : ""}</b>` : "";
-      const soon = st.active ? "" : `<span class="bld__soon" title="Появится вместе с флотом и боем">скоро</span>`;
+      const soon = st.active ? "" : `<span class="bld__soon" title="${t("bld.soon.title")}">${t("bld.soon")}</span>`;
       return `<div class="bld__stat${st.active ? "" : " bld__stat--soon"}">
         <span class="bld__stat-name">${esc(st.label)}${soon}</span>
         <span class="bld__stat-value"><b>${st.value}${st.unit ? ` ${st.unit}` : ""}</b>${arrow}</span>
@@ -133,7 +134,7 @@ function statsHtml(stats: BuildingStat[]): string {
     })
     .join("");
   return `<section class="bld__section">
-    <h4 class="bld__h">Характеристики</h4>
+    <h4 class="bld__h">${t("bld.stats")}</h4>
     <div class="bld__stats">${rows}</div>
   </section>`;
 }
@@ -178,8 +179,8 @@ export function buildingWindowHtml(
   }
 
   const statusBadge = building
-    ? `<span class="bld__badge bld__badge--build">строится</span>`
-    : `<span class="bld__badge bld__badge--ready">готово</span>`;
+    ? t("bld.badge.building")
+    : t("bld.badge.done");
 
   const progressBlock = building
     ? `<section class="bld__section">
@@ -207,14 +208,14 @@ export function buildingWindowHtml(
           <button type="button" class="bld__action bld__action--primary" data-act="upgrade">Улучшить до ${view.level + 1}</button>
         </section>`
       : !building && !view.canUpgrade && view.level >= view.maxLevel
-        ? `<section class="bld__section"><p class="bld__done">Максимальный уровень</p></section>`
+        ? `<section class="bld__section"><p class="bld__done">${t("bld.max_level")}</p></section>`
         : "";
 
   // Исследования открываются с 5 уровня ратуши: до этого кнопка видна, но заперта.
   const researchOpen = view.level >= RESEARCH_UNLOCK_TOWNHALL;
   const researchTab = view.isTownhall
     ? researchOpen
-      ? `<button type="button" class="bld__tab${research ? " is-on" : ""}" data-act="${research ? "research-close" : "research"}">Исследования</button>`
+      ? `<button type="button" class="bld__tab${research ? " is-on" : ""}" data-act="${research ? "research-close" : "research"}">${t("bld.tab.research")}</button>`
       : `<button type="button" class="bld__tab bld__tab--locked" disabled
            title="Откроются на ${RESEARCH_UNLOCK_TOWNHALL} уровне ратуши">
            <svg class="bld__lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3" fill="currentColor"/><path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
@@ -223,7 +224,7 @@ export function buildingWindowHtml(
     : "";
 
   const removeBtn = view.removable
-    ? `<button type="button" class="bld__action bld__action--ghost" data-act="remove-building">Убрать в панель</button>`
+    ? `<button type="button" class="bld__action bld__action--ghost" data-act="remove-building">${t("bld.remove")}</button>`
     : "";
 
   return `<aside class="bld" role="dialog" aria-label="${esc(view.name)}">
@@ -251,7 +252,7 @@ export function buildingWindowHtml(
 
   </aside>
 
-  ${research ? `<aside class="bld bld--research" role="dialog" aria-label="Исследования">
+  ${research ? `<aside class="bld bld--research" role="dialog" aria-label=t("research.title")>
     ${researchHtml({ ...research, gold: options.gold })}
   </aside>` : ""}`;
 }
