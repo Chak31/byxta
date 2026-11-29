@@ -113,3 +113,33 @@ check(
   "все корабли в воде",
   three.every((s) => waterDepth(Math.floor(s.i), Math.floor(s.j), SIZE, spec) > 0),
 );
+
+// Корпуса не должны стоять друг в друге. Ширина шлюпа ~1.1 клетки, длина ~3.4:
+// соседи бортом в борт — это зазор около 2 клеток, а не «вплотную».
+const gapOk = (fleet: typeof three) =>
+  fleet.every((s, idx) => fleet.every((o, jdx) => idx === jdx || Math.hypot(s.i - o.i, s.j - o.j) >= 2.4));
+check("корабли расходятся с запасом, а не наезжают друг на друга", gapOk(three));
+
+// Сдвиг вдоль берега обязан быть перпендикулярен носу: иначе на косом берегу
+// корабль уезжает ещё и вперёд и лезет в соседа. Нос смотрит в (sin yaw, cos yaw).
+check(
+  "борта расставлены вдоль берега, а не нос в корму",
+  three.every((s) => {
+    const bowI = Math.sin(s.yaw);
+    const bowJ = Math.cos(s.yaw);
+    return three.every((o) => {
+      if (o === s) return true;
+      const dx = o.i - s.i;
+      const dz = o.j - s.j;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-6) return false;
+      // Косинус угла между сдвигом и носом: у перпендикуляра он около нуля.
+      return Math.abs((dx * bowI + dz * bowJ) / len) < 0.75;
+    });
+  }),
+);
+
+// Флот на шесть кораблей — тоже без наложений.
+const many = layOutFleet(fromYard!, 6, SIZE, spec);
+check("шесть кораблей — шесть разных точек", many.length === 6);
+check("и на шести кораблях никто ни в кого не влез", gapOk(many));

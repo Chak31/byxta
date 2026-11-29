@@ -1892,7 +1892,8 @@ function showIsland(islandId: string): void {
       // в списке флота корабль при этом остаётся и команды отдаёт.
       const placed = data.ships
         .map((s, idx) => {
-          const at = data.docked[idx] ?? data.berth;
+          // Без запасного места: корабль без своего слота не рисуем, иначе он встаёт поверх другого.
+          const at = data.docked[idx];
           return at ? { id: s.id, kind: s.kind as ShipKind, i: at.i, j: at.j, yaw: at.yaw } : null;
         })
         .filter((p): p is { id: string; kind: ShipKind; i: number; j: number; yaw: number } => p !== null);

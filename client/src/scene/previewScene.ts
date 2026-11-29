@@ -51,6 +51,13 @@ import { formatCountdown } from "@buhta/shared/duration";
 const BUILDING_PREFIX = "building_";
 const SHIP_PREFIX = "ship_";
 /**
+ * Уровень воды в мировых координатах. Плита острова — суша на высоте `plateau`,
+ * а линия прибоя и вершины океана — на нуле: профиль (`terrain.ts`) пересекает ноль
+ * на берегу, шейдер воды качает вершины вокруг нуля (`waterSurface.ts`).
+ * Корабли и подсветка воды стоят на этом нуле, иначе висят над морем на высоте плиты.
+ */
+const WATER_LEVEL = 0;
+/**
  * Размеры меша по виду постройки: длина и ширина в клетках, высота в тех же
  * единицах. Клетка — 1 единица, поэтому размер меша равен форме минус зазор.
  */
@@ -687,7 +694,7 @@ export class PreviewScene {
     const pos = new Vector3();
     let k = 0;
     for (const { i, j } of cells) {
-      pos.set(i + 0.5 - half, this.plateau + 0.016, j + 0.5 - half);
+      pos.set(i + 0.5 - half, WATER_LEVEL + 0.02, j + 0.5 - half);
       const m = Matrix.Compose(one, rot, pos);
       for (let p = 0; p < 16; p++) buffer[k++] = m.m[p];
     }
@@ -877,15 +884,17 @@ export class PreviewScene {
       if (!b) continue;
       const x = b.i - half;
       const z = b.j - half;
-      // Уровень воды над плато: корабль стоит на поверхности, а не на дне.
-      const waterY = this.plateau + 0.42;
+      // Уровень воды — мировой ноль, а не высота плиты: раньше здесь стояло
+      // `this.plateau + 0.42`, и корабль висел над морем почти на единицу.
+      const waterY = WATER_LEVEL;
       let height = 0;
       if (params) {
         const sample = sampleOcean(params, x, z, time);
         height = sample.height;
       }
       const bob = Math.sin(time * 1.1 + b.seed) * 0.035;
-      mesh.position.set(x, waterY + height + bob, z);
+      // Осадка: низ корпуса у модели — ватерлиния, поэтому чуть опускаем в воду.
+      mesh.position.set(x, waterY + height + bob - 0.06, z);
       mesh.rotation.y = b.yaw;
       // Крен и дифферент: малые углы, иначе выглядит как кораблекрушение.
       mesh.rotation.x = Math.sin(time * 0.9 + b.seed * 1.7) * 0.035;
