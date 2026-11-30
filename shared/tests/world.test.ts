@@ -23,6 +23,7 @@ import {
   mulberry32,
   worldIslandRadius,
   worldRect,
+  type Footprint,
 } from "../src/world";
 
 /*
@@ -271,7 +272,7 @@ describe("место для острова игрока", () => {
   });
 
   it("при плотной карте место всё равно находится", () => {
-    const occupied = [...world];
+    const occupied: Footprint[] = [...world];
     for (let i = 0; i < 20; i++) {
       const spot = findPlayerSpot(DEFAULT_WORLD_SEED, occupied, i * 7919);
       expect(spot).not.toBeNull();
