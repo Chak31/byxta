@@ -1,4 +1,4 @@
-import { pgSchema, uuid, text, timestamp, integer, doublePrecision, index, primaryKey } from "drizzle-orm/pg-core";
+import { pgSchema, uuid, text, timestamp, integer, doublePrecision, date, index, primaryKey } from "drizzle-orm/pg-core";
 
 export const app = pgSchema("app");
 
@@ -210,6 +210,26 @@ export const worldClock = app.table("world_clock", {
  * расхождение, когда игрок сносит здание.
  * Хранится только то, что нельзя пересчитать: когда забрали награду.
  */
+/**
+ * События воронки (этап 1.10). Одна строка на игрока, событие и день (UTC): этого достаточно,
+ * чтобы считать число уникальных игроков на каждом шаге и возвраты в другой день.
+ */
+export const analyticsEvents = app.table(
+  "analytics_events",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.event, t.day] }),
+    index("analytics_events_event_day_idx").on(t.event, t.day),
+  ],
+);
+
 export const contracts = app.table(
   "contracts",
   {

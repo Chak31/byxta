@@ -7,6 +7,17 @@ export interface Config {
   smtp: { host: string; port: number; user?: string; pass?: string; from: string } | null;
   mailFrom: string;
   webOrigin: string;
+  /** Уровень логов pino: trace/debug/info/warn/error/silent. */
+  logLevel: string;
+  /** Токен для /metrics. Не задан — эндпоинт открыт (только для локальной разработки). */
+  metricsToken?: string;
+  /** Токен для /admin/funnel. Не задан — админ-эндпоинты отвечают 404. */
+  analyticsAdminToken?: string;
+  /** DSN Sentry. Не задан — отчёты об ошибках отключены. */
+  sentryDsn?: string;
+  /** Адрес OTLP/HTTP коллектора. Не задан — трассировка отключена. */
+  otelEndpoint?: string;
+  serviceName: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -35,5 +46,32 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const webOrigin = env.WEB_ORIGIN ?? "http://localhost:5173";
-  return { port, databaseUrl, redisUrl, jwtSecret, exposeCode, smtp, mailFrom, webOrigin };
+
+  const logLevel = env.LOG_LEVEL ?? "info";
+  const LOG_LEVELS = ["trace", "debug", "info", "warn", "error", "fatal", "silent"];
+  if (!LOG_LEVELS.includes(logLevel)) throw new Error(`LOG_LEVEL is invalid: ${logLevel}`);
+
+  const optional = (value: string | undefined): string | undefined => (value && value.trim() ? value.trim() : undefined);
+  const metricsToken = optional(env.METRICS_TOKEN);
+  const analyticsAdminToken = optional(env.ANALYTICS_ADMIN_TOKEN);
+  if (analyticsAdminToken && analyticsAdminToken.length < 32) {
+    throw new Error("ANALYTICS_ADMIN_TOKEN must be at least 32 characters");
+  }
+
+  return {
+    port,
+    databaseUrl,
+    redisUrl,
+    jwtSecret,
+    exposeCode,
+    smtp,
+    mailFrom,
+    webOrigin,
+    logLevel,
+    metricsToken,
+    analyticsAdminToken,
+    sentryDsn: optional(env.SENTRY_DSN),
+    otelEndpoint: optional(env.OTEL_EXPORTER_OTLP_ENDPOINT),
+    serviceName: optional(env.OTEL_SERVICE_NAME) ?? "buhta-server",
+  };
 }

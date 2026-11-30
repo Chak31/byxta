@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { Db } from "./db";
 import { AuthError } from "./auth/service";
 import { verifyAccessToken } from "./auth/tokens";
+import { trackEvent } from "./analytics";
 import { BUILDING_KINDS, BuildError, type BuildingKind, type BuildService } from "./buildings";
 import type { Rotation } from "@buhta/shared/placement";
 
@@ -11,7 +12,7 @@ const kindSchema = { type: "string", enum: [...BUILDING_KINDS] };
 const idParam = { type: "string", minLength: 1, maxLength: 64 };
 
 export function registerBuildRoutes(app: FastifyInstance, deps: { build: BuildService; db: Db; jwtSecret: string }) {
-  const { build, jwtSecret } = deps;
+  const { build, db, jwtSecret } = deps;
 
   async function currentUserId(authorization: string | undefined): Promise<string> {
     const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -54,6 +55,7 @@ export function registerBuildRoutes(app: FastifyInstance, deps: { build: BuildSe
     async (req, reply) => {
       const userId = await currentUserId(req.headers.authorization);
       const created = await build.place(userId, req.body);
+      await trackEvent(db, userId, "first_building");
       return reply.code(201).send(created);
     },
   );

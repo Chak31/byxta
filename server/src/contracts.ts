@@ -18,6 +18,7 @@ import {
 } from "@buhta/shared/contracts";
 import type { Resource } from "@buhta/shared/buildingKinds";
 import type { Db } from "./db";
+import { trackEvent } from "./analytics";
 import { buildings, contracts, resources, shipBuilds, ships, users } from "./schema";
 
 export class ContractError extends Error {
@@ -165,6 +166,7 @@ export function createContractService(db: Db) {
         }
       });
 
+      await trackEvent(db, userId, "contract_completed");
       const [res] = await db.select().from(resources).where(eq(resources.userId, userId)).limit(1);
       return {
         kind: def.kind,

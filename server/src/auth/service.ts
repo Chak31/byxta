@@ -5,6 +5,7 @@ import type { Redis } from "ioredis";
 import type { Db } from "../db";
 import type { Mailer } from "../mailer";
 import { countWithin, takeSlot } from "../ratelimit";
+import { trackEvent } from "../analytics";
 import { builders, emailCodes, passwordResets, refreshTokens, resources, ships, users } from "../schema";
 import type { Resource } from "@buhta/shared/buildingKinds";
 import { islandStartBonus } from "@buhta/shared/contracts";
@@ -85,15 +86,15 @@ export const STARTING_BUILDERS = 3;
  * Корабль кладём в ту же транзакцию, что и награду: иначе при сбое игрок остался бы
  * с отметкой «выдано», но без шлюпа.
  */
-export async function grantStarterKit(db: Db, userId: string, islandId: string): Promise<void> {
+export async function grantStarterKit(db: Db, userId: string, islandId: string): Promise<boolean> {
   const shipId = randomUUID();
-  await db.transaction(async (tx) => {
+  const granted = await db.transaction(async (tx) => {
     const marked = await tx
       .update(users)
       .set({ starterGrantedAt: new Date(), starterShipId: shipId })
       .where(and(eq(users.id, userId), isNull(users.starterGrantedAt)))
       .returning({ id: users.id });
-    if (marked.length === 0) return;
+    if (marked.length === 0) return false;
 
     await tx.insert(ships).values({ id: shipId, userId, islandId, kind: "sloop" });
 
@@ -105,7 +106,9 @@ export async function grantStarterKit(db: Db, userId: string, islandId: string):
     if (Object.keys(patch).length > 0) {
       await tx.update(resources).set(patch).where(eq(resources.userId, userId));
     }
+    return true;
   });
+  return granted;
 }
 
 /** Создать строки ресурсов и строителей. Повторный вызов ничего не ломает. */
@@ -201,7 +204,10 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
         // Новому игроку сразу создаём строки ресурсов и строителей:
         // иначе первая же постройка упадёт на отсутствующей строке.
         const [created] = await db.insert(users).values({ email, passwordHash, nickname }).returning({ id: users.id });
-        if (created) await createPlayerState(db, created.id);
+        if (created) {
+          await createPlayerState(db, created.id);
+          await trackEvent(db, created.id, "registered");
+        }
       }
       return issueCode(email, ip);
     },
@@ -339,7 +345,9 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
       if (updated.length === 0) throw new AuthError(409, "island_already_chosen");
       // Остров выбран — выдаём стартовый набор: шлюп и бонус острова к ресурсам.
       // Внутри учёта один раз: повторный выбор невозможен, но защита не помешает.
-      await grantStarterKit(db, userId, islandId);
+      const granted = await grantStarterKit(db, userId, islandId);
+      await trackEvent(db, userId, "island_chosen");
+      if (granted) await trackEvent(db, userId, "first_ship");
     },
   };
 }
