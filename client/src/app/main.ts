@@ -13,6 +13,8 @@ import {
   loadSession,
   post,
   saveSession,
+  sendExitEvent,
+  trackClientEvent,
   type CodeSent,
   type Me,
   type TokenPair,
@@ -2590,6 +2592,7 @@ function bindLogout(): void {
 
 async function enterAfterLogin(): Promise<void> {
   const me = await authed<Me>("GET", "/auth/me");
+  trackClientEvent("session_start");
   if (me.islandId) showIsland(me.islandId);
   else showIslands();
 }
@@ -2615,4 +2618,5 @@ async function start(): Promise<void> {
   }
 }
 
+window.addEventListener("pagehide", sendExitEvent);
 void start();

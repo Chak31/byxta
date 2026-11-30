@@ -1,3 +1,5 @@
+import type { ClientEvent } from "@buhta/shared/analytics";
+
 const SESSION_KEY = "buhta.session";
 
 export interface Session {
@@ -64,6 +66,31 @@ async function request<T>(method: string, path: string, body?: unknown, accessTo
 
 export function post<T>(path: string, body: unknown): Promise<T> {
   return request<T>("POST", path, body);
+}
+
+/**
+ * Событие воронки от клиента (session_start при входе в игру).
+ * Ошибка аналитики не должна мешать игроку, поэтому всё молча проглатывается.
+ */
+export function trackClientEvent(event: ClientEvent): void {
+  if (!loadSession()) return;
+  void authed("POST", "/analytics/events", { event }).catch(() => {});
+}
+
+/**
+ * Событие exit при закрытии страницы. Обычный fetch может не успеть до выгрузки,
+ * поэтому используем keepalive. Токен берём из сессии без обновления: при закрытии
+ * вкладки делать refresh-запрос уже поздно.
+ */
+export function sendExitEvent(): void {
+  const session = loadSession();
+  if (!session) return;
+  void fetch("/analytics/events", {
+    method: "POST",
+    keepalive: true,
+    headers: { "content-type": "application/json", authorization: `Bearer ${session.accessToken}` },
+    body: JSON.stringify({ event: "exit" satisfies ClientEvent }),
+  }).catch(() => {});
 }
 
 export async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
