@@ -2,9 +2,13 @@ import { Redis } from "ioredis";
 import { buildApp } from "./app";
 import { createDb } from "./db";
 import { loadConfig } from "./config";
+import { loadDotEnv } from "./env";
 import { createMailer } from "./mailer";
 import { flushErrorReporting, initErrorReporting, reportError } from "./telemetry/sentry";
 import { startTracing } from "./telemetry/tracing";
+
+// Читаем .env до loadConfig(): иначе переменные из файла не попадают в process.env.
+loadDotEnv();
 
 const config = loadConfig();
 
