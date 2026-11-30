@@ -1,6 +1,7 @@
 import { PREVIEW_ISLANDS, getIsland } from "@buhta/shared/island";
 import { t } from "@buhta/shared/i18n";
 import type { ShipKind } from "@buhta/shared/shipKinds";
+import { buildingName } from "@buhta/shared/names";
 import { storageLimitBonus } from "@buhta/shared/research";
 import { buildingWindowHtml, buildDuration, type BuildingView } from "./buildingWindow";
 import { formatGameTime } from "@buhta/shared/gametime";
@@ -63,7 +64,6 @@ import {
   untilText,
   tooltipHtml,
   decorTooltipHtml,
-  DECOR_LABEL,
   type PanelState,
   type ResearchView,
   type PanelTab,
@@ -1399,7 +1399,7 @@ function showIsland(islandId: string): void {
         const item = panel.decor.find((d) => d.kind === kind);
         if (!item) return;
         askConfirm({
-          title: `${t("main.075")}${DECOR_LABEL[kind] ?? item.name}»?`,
+          title: `${t("main.075")}${buildingName(kind)}»?`,
           text: `${t("main.076")} ${item.price} ${t("main.077")}`,
           ok: t("main.078"),
           onOk: async () => {
@@ -2034,7 +2034,7 @@ function showIsland(islandId: string): void {
         .filter((b) => b.status === "building" && b.finishesAt)
         .sort((a, b) => new Date(a.finishesAt!).getTime() - new Date(b.finishesAt!).getTime())[0];
       panel.building = building
-        ? { name: BUILDING_DEFS[building.kind as BuildingKind]?.name ?? building.kind, finishesAt: building.finishesAt! }
+        ? { name: buildingName(building.kind), finishesAt: building.finishesAt! }
         : null;
       // Ближайшее окончание стройки — по нему будем перечитывать список.
       const ends = data.buildings.map((b) => b.finishesAt).filter((t): t is string => !!t).map((t) => new Date(t).getTime());
@@ -2203,7 +2203,7 @@ function showIsland(islandId: string): void {
     const id = scene.selectedBuilding();
     if (!id) return false;
     const kind = scene.buildingKindOf(id);
-    const name = defOf(kind)?.name ?? t("main.113");
+    const name = defOf(kind) ? buildingName(kind) : t("main.113");
     if (!window.confirm(`${t("main.114")}${name}${t("main.115")}`)) return false;
     void persistRemove(id);
     return true;
@@ -2267,7 +2267,7 @@ function showIsland(islandId: string): void {
     clearDecorBadge();
     const el = document.createElement("div");
     el.className = "decor-badge";
-    el.innerHTML = `<span>${esc(BUILDING_DEFS[kind]?.name ?? kind)}</span>
+    el.innerHTML = `<span>${esc(buildingName(kind))}</span>
       <button type="button" class="decor-badge__btn">${t("decor.badge.remove")}</button>`;
     el.querySelector("button")!.onclick = () => {
       void (async () => {

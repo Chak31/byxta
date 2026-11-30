@@ -164,6 +164,19 @@ export function tn(key: string, n: number, params?: Params): string {
 }
 
 /**
+ * Текст по ключу или запасной вариант, если ключа нет ни в текущем словаре, ни в запасном.
+ *
+ * Нужен там, где текст приходит из данных, а не из вёрстки: название здания или острова
+ * известно по `kind`, и для нового вида без перевода интерфейс должен показать рабочее
+ * название, а не `bld.name.что-то`. В отличие от `t()` не пополняет список пропущенных ключей.
+ */
+export function tOr(key: string, fallback: string): string {
+  const own = registry.messages.get(registry.current)?.[key];
+  if (own !== undefined) return own;
+  return registry.messages.get(DEFAULT_LOCALE)?.[key] ?? fallback;
+}
+
+/**
  * Регистрация русского словаря прямо при загрузке модуля: `ru` — язык по умолчанию
  * и запасной, поэтому он обязан быть в реестре раньше первого вызова `t()`.
  * Остальные языки подключаются так же — своим вызовом `registerLocale`.

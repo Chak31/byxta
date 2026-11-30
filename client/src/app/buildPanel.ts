@@ -1,12 +1,11 @@
 import { SITING_TEXT } from "@buhta/shared/siting";
 import { t, tn } from "@buhta/shared/i18n";
 import { formatCountdown, formatDuration } from "@buhta/shared/duration";
-import { BUILDING_ABOUT } from "@buhta/shared/buildingAbout";
+import { buildingAbout, buildingName, shipAbout, shipName } from "@buhta/shared/names";
 import { costFor, buildSeconds } from "@buhta/shared/buildingKinds";
 import { SHIP_DEFS, shipBuildSeconds, shipDefOf } from "@buhta/shared/shipKinds";
 import {
   BUILDING_DEFS,
-  defOf,
   shapeCells,
   type BuildingCategory,
   type BuildingKind,
@@ -167,30 +166,18 @@ export interface PanelState {
   decor: Array<{ kind: string; name: string; price: number; inPanel: number; placed: number; purchased: number }>;
 }
 
-const TAB_NAMES: Record<PanelTab, string> = {
-  build: t("tab.build"),
-  fleet: t("tab.fleet"),
-  contracts: t("tab.contracts"),
-  shop: t("tab.shop"),
-};
+/**
+ * Подпись вкладки. Функция, а не объект-константа: объект собрал бы текст при импорте и не заметил
+ * смены языка через `setLocale`.
+ */
+function tabName(tab: PanelTab): string {
+  return t(`tab.${tab}`);
+}
 
-/** Названия декора для магазина: вид → подпись. */
-
-export const DECOR_LABEL: Record<string, string> = {
-  decor_palm: t("decor.palm"),
-  decor_statue: t("decor.statue"),
-  decor_fountain: t("decor.fountain"),
-  decor_lamp: t("decor.lamp"),
-};
-
-const CATEGORY_NAMES: Record<BuildingCategory | "all", string> = {
-  all: t("cat.all"),
-  production: t("cat.production"),
-  fleet: t("cat.fleet"),
-  defense: t("cat.defense"),
-  scouting: t("cat.scout"),
-  decor: t("cat.decor"),
-};
+/** Подпись категории в строке фильтров. */
+function categoryName(category: BuildingCategory | "all"): string {
+  return t(category === "scouting" ? "cat.scout" : `cat.${category}`);
+}
 
 /**
  * Состояние карточки. Пять вариантов из документа:
@@ -347,14 +334,14 @@ function fleetHtml(state: PanelState): string {
         data-ship="${def.kind}"
         data-tip="ship:${def.kind}"
         ${canBuild ? "" : 'aria-disabled="true"'}
-        aria-label="${esc(def.name)}">
+        aria-label="${esc(shipName(def.kind))}">
       <span class="shipcard__art">${SHIP_ICON}</span>
       <span class="shipcard__body">
         <span class="shipcard__head">
-          <span class="shipcard__name">${esc(def.name)}</span>
+          <span class="shipcard__name">${esc(shipName(def.kind))}</span>
           <span class="shipcard__count">${used} / ${f.limit}</span>
         </span>
-        <span class="shipcard__about">${esc(def.about)}</span>
+        <span class="shipcard__about">${esc(shipAbout(def.kind))}</span>
         <span class="shipcard__cost">${costChips}<span class="shipcard__time">${buildTime}</span></span>
         <span class="shipcard__foot">${
           canBuild
@@ -370,7 +357,7 @@ function fleetHtml(state: PanelState): string {
   const buildBlock = f.build
     ? `<div class="fleet__build">
          <span class="fleet__build-dot" aria-hidden="true"></span>
-         <span class="fleet__build-title">${t("bpanel.011")}${esc(shipDefOf(f.build.kind)?.name ?? f.build.kind)}»</span>
+         <span class="fleet__build-title">${t("bpanel.011")}${esc(shipName(f.build.kind))}»</span>
          <span class="fleet__build-time" data-build-until="${esc(f.build.finishesAt)}">${untilText(f.build.finishesAt)}</span>
          <button type="button" class="fleet__cancel" data-cancel-build="${esc(f.build.id)}">${t("bpanel.012")}</button>
        </div>`
@@ -387,7 +374,7 @@ function fleetHtml(state: PanelState): string {
       : `<ul class="fleet__list">${f.ships
           .map((s) => {
             const def = shipDefOf(s.kind);
-            const name = s.name ?? def?.name ?? s.kind;
+            const name = s.name ?? shipName(s.kind);
             const status = s.status === "docked" ? t("bpanel.013") : s.status === "sailing" ? t("bpanel.014") : t("bpanel.015");
             // Прочность показываем числом: полоска на карточке мелкая и врёт при округлении.
             const hp = def ? `${s.hp}/${def.hp}` : String(s.hp);
@@ -450,9 +437,9 @@ function decorCardsHtml(state: PanelState): string {
           class="card card--shop${canBuy ? "" : " card--limit"}"
           data-buy="${d.kind}"
           data-tip="decor:${d.kind}"
-          aria-label="${esc(DECOR_LABEL[d.kind] ?? d.name)}">
+          aria-label="${esc(buildingName(d.kind))}">
         <span class="card__icon">${kindIcon(d.kind as BuildingKind)}</span>
-        <span class="card__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
+        <span class="card__name">${esc(buildingName(d.kind))}</span>
         <span class="card__meta">◈ ${d.price}</span>
         ${d.inPanel > 0 ? `<span class="card__badge">×${d.inPanel}</span>` : ""}
       </button>`;
@@ -608,9 +595,9 @@ function ownedDecorHtml(list: PanelState["decor"]): string {
       const left = d.inPanel;
       const cls = left > 0 ? "card card--decor" : "card card--decor card--limit";
       return `<button type="button" class="${cls}" data-decor="${d.kind}" ${left > 0 ? "" : 'aria-disabled="true"'}
-        title="${esc(DECOR_LABEL[d.kind] ?? d.kind)} ${t("bpanel.020")} ${d.purchased}${t("bpanel.021")} ${left}">
+        title="${esc(buildingName(d.kind))} ${t("bpanel.020")} ${d.purchased}${t("bpanel.021")} ${left}">
         <span class="card__icon">${kindIcon(d.kind as BuildingKind)}</span>
-        <span class="card__name">${esc(DECOR_LABEL[d.kind] ?? d.kind)}</span>
+        <span class="card__name">${esc(buildingName(d.kind))}</span>
         <span class="card__meta">×${left}</span>
         <span class="card__note">${t("bpanel.022")} ${d.purchased}</span>
       </button>`;
@@ -659,22 +646,22 @@ export function researchHtml(view: ResearchView): string {
  * по data-атрибутам, и не нужно угадывать, что уже навешено.
  */
 export function renderPanel(container: HTMLElement, state: PanelState): void {
-  const tabs = (Object.keys(TAB_NAMES) as PanelTab[])
+  const tabs = (["build", "fleet", "contracts", "shop"] as PanelTab[])
     .map((t) => {
       const on = t === state.tab ? " is-on" : "";
       // Режим строительства подсвечиваем на вкладке «Строить»: видно, что он включён.
       const mode = t === "build" && state.buildMode && t !== state.tab ? " is-mode" : "";
-      return `<button type="button" class="panel__tab${on}${mode}" data-tab="${t}">${TAB_NAMES[t]}</button>`;
+      return `<button type="button" class="panel__tab${on}${mode}" data-tab="${t}">${tabName(t)}</button>`;
     })
     .join("");
 
   // Категории стоят справа в той же строке, что вкладки, и только в строительстве.
   const cats =
     state.tab === "build"
-      ? `<div class="panel__cats">${(Object.keys(CATEGORY_NAMES) as Array<BuildingCategory | "all">)
+      ? `<div class="panel__cats">${(["all", "production", "fleet", "defense", "scouting", "decor"] as Array<BuildingCategory | "all">)
           .map(
             (c) =>
-              `<button type="button" class="panel__cat${c === state.category ? " is-on" : ""}" data-cat="${c}">${CATEGORY_NAMES[c]}</button>`,
+              `<button type="button" class="panel__cat${c === state.category ? " is-on" : ""}" data-cat="${c}">${categoryName(c)}</button>`,
           )
           .join("")}</div>`
       : "";
@@ -702,7 +689,7 @@ export function renderPanel(container: HTMLElement, state: PanelState): void {
         : decorCardsHtml(state);
 
   const holdHint = state.held
-    ? `<span class="panel__hold">${t("bpanel.029")} ${esc(defOf(state.held)?.name ?? state.held)}</span>`
+    ? `<span class="panel__hold">${t("bpanel.029")} ${esc(buildingName(state.held))}</span>`
     : "";
   const buildingHint = state.building
     ? `<span class="panel__building">${t("bpanel.030")} ${esc(state.building.name)} · ${untilText(state.building.finishesAt)}</span>`
@@ -762,9 +749,9 @@ function cardHtml(item: PanelItem, state: PanelState): string {
       data-card="${item.kind}"
       data-tip="${item.kind}"
       ${card === "available" ? "" : 'aria-disabled="true"'}
-      aria-label="${esc(item.name)}">
+      aria-label="${esc(buildingName(item.kind))}">
     <span class="card__icon">${kindIcon(item.kind)}${locked ? LOCK_ICON : ""}</span>
-    <span class="card__name">${esc(item.name)}</span>
+    <span class="card__name">${esc(buildingName(item.kind))}</span>
     <span class="card__meta">${counter}</span>
   </button>`;
 }
@@ -781,10 +768,10 @@ export function whyLocked(item: PanelItem, state: PanelState): string {
 
 /** Подсказка для декора в магазине: что это, сколько стоит, сколько уже есть. */
 export function decorTooltipHtml(d: PanelState["decor"][number], gold: number): string {
-  const about = BUILDING_ABOUT[d.kind] ?? "";
+  const about = buildingAbout(d.kind);
   const canBuy = gold >= d.price;
   return `<div class="tip">
-    <div class="tip__head"><span class="tip__name">${esc(DECOR_LABEL[d.kind] ?? d.name)}</span>
+    <div class="tip__head"><span class="tip__name">${esc(buildingName(d.kind))}</span>
       <span class="tip__cat">${t("tip.decor")}</span></div>
     ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
     <p class="tip__facts"><b>1</b> ${t("bpanel.035")} <b>${d.purchased}</b> ${t("bpanel.036")} <b>${d.inPanel}</b></p>
@@ -799,7 +786,7 @@ export function decorTooltipHtml(d: PanelState["decor"][number], gold: number): 
  */
 export function tooltipHtml(item: PanelItem, state: PanelState): string {
   const def = BUILDING_DEFS[item.kind];
-  const about = BUILDING_ABOUT[item.kind] ?? "";
+  const about = buildingAbout(item.kind);
   const why = whyLocked(item, state);
   const cells = shapeCells(def.shape);
   const cost = costFor(item.kind, 1);
@@ -822,8 +809,8 @@ export function tooltipHtml(item: PanelItem, state: PanelState): string {
   ].filter(Boolean).join("");
 
   return `<div class="tip" role="tooltip">
-    <div class="tip__head"><span class="tip__name">${esc(item.name)}</span>
-      <span class="tip__cat">${esc(CATEGORY_NAMES[def.category])}</span></div>
+    <div class="tip__head"><span class="tip__name">${esc(buildingName(item.kind))}</span>
+      <span class="tip__cat">${esc(categoryName(def.category))}</span></div>
     ${about ? `<p class="tip__about">${esc(about)}</p>` : ""}
     <p class="tip__facts">${facts}</p>
     ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${buildTime}</span></p>` : ""}
@@ -859,9 +846,9 @@ export function shipTooltipHtml(kind: string, state: PanelState): string {
   ].join("");
 
   return `<div class="tip" role="tooltip">
-    <div class="tip__head"><span class="tip__name">${esc(def.name)}</span>
+    <div class="tip__head"><span class="tip__name">${esc(buildingName(def.kind))}</span>
       <span class="tip__cat">${t("tip.ship")}</span></div>
-    <p class="tip__about">${esc(def.about)}</p>
+    <p class="tip__about">${esc(shipAbout(def.kind))}</p>
     <p class="tip__facts">${facts}</p>
     ${costText ? `<p class="tip__cost">${esc(costText)} · <span>${formatDuration(shipBuildSeconds(def.kind))}</span></p>` : ""}
     ${missing.length ? `<p class="tip__miss">${t("bpanel.042")} ${esc(missing.join(", "))}</p>` : ""}
