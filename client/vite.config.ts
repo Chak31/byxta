@@ -18,6 +18,11 @@ export default defineConfig({
       "/me": api,
       "/health": api,
       "/world": api,
+      // Обратная связь закрытого теста (этап 1.11): без этих путей опрос и жалоба на локальном
+      // стенде отвечают 404 от dev-сервера, и проверить их до выкладки нечем.
+      "/feedback": api,
+      "/analytics": api,
+      "/tutorial": api,
     },
   },
 });

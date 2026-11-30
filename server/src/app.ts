@@ -18,6 +18,8 @@ import { createWorldClock } from "./worldClock";
 import { registerWorldRoutes } from "./worldRoutes";
 import { registerAnalyticsRoutes } from "./analyticsRoutes";
 import { registerTutorialRoutes } from "./tutorialRoutes";
+import { registerFeedbackRoutes } from "./feedbackRoutes";
+import { FeedbackError } from "./feedback";
 import { registerOAuthRoutes } from "./oauthRoutes";
 import { createOAuthService } from "./oauth/service";
 import type { OAuthClient } from "./oauth/providers";
@@ -92,7 +94,8 @@ export function buildApp({
       err instanceof AuthError ||
       err instanceof BuildError ||
       err instanceof ShipError ||
-      err instanceof ContractError
+      err instanceof ContractError ||
+      err instanceof FeedbackError
     ) {
       return reply.code(err.status).send({ error: err.code });
     }
@@ -159,6 +162,10 @@ export function buildApp({
 
   // Туториал-капитан (этап 1.8): состояние шага живёт на сервере, клиент только показывает подсказку.
   registerTutorialRoutes(app, { db, jwtSecret });
+
+  // Обратная связь закрытого теста (этап 1.11): опросы после первого сеанса и на третий день,
+  // жалобы «сообщить о проблеме» и сводка для отчёта по тесту.
+  registerFeedbackRoutes(app, { db, jwtSecret, adminToken: analyticsAdminToken });
 
   // Вход через VK ID, Яндекс ID и Google (этап 1.2). Провайдер без ключей не зарегистрирован
   // как способ входа: /start и /callback ответят 404, кнопка в клиенте не появится.

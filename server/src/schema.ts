@@ -1,4 +1,5 @@
-import { pgSchema, uuid, text, timestamp, integer, doublePrecision, date, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { pgSchema, uuid, text, timestamp, integer, doublePrecision, date, jsonb, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 
 export const app = pgSchema("app");
 
@@ -284,4 +285,49 @@ export const contracts = app.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.kind] })],
+);
+
+/**
+ * Обратная связь закрытого теста (этап 1.11).
+ *
+ * Три вида записей в одной таблице: два опроса (`survey_first_session` — после первого сеанса,
+ * `survey_day3` — через три дня) и жалоба/сообщение о проблеме (`report`, её игрок может отправить
+ * в любой момент). Опрос на каждого игрока один: повторный ответ перезаписал бы картину, поэтому
+ * на пары (user_id, kind) для опросов стоит частичный уникальный индекс, а `report` можно писать
+ * сколько угодно (ограничение по частоте живёт в сервисе).
+ *
+ * `answers` — свободный набор ответов на вопросы опроса: вопросы меняются от теста к тесту,
+ * и заводить под каждый отдельную колонку пришлось бы миграцией.
+ */
+export const feedback = app.table(
+  "feedback",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** survey_first_session | survey_day3 | report */
+    kind: text("kind").notNull(),
+    /** Общая оценка 1..5. null — игрок не поставил (например, в жалобе). */
+    stars: integer("stars"),
+    /** Ответы на вопросы опроса: { вопрос: значение }. */
+    answers: jsonb("answers").$type<Record<string, string | number | boolean>>().notNull().default({}),
+    /** Свободный текст: «что было непонятно», «что случилось». */
+    comment: text("comment"),
+    /** Как связаться с игроком, если он сам оставил. Необязательно: почта аккаунта у нас уже есть. */
+    contact: text("contact"),
+    /** Где игрок был в момент отправки: вкладка панели, окно, экран. Помогает сузить поиск в коде. */
+    screen: text("screen"),
+    /** Идентификатор запроса из ответа сервера: по нему ищется запись в логах и в Sentry. */
+    requestId: text("request_id"),
+    clientVersion: text("client_version"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("feedback_kind_created_idx").on(t.kind, t.createdAt),
+    index("feedback_user_idx").on(t.userId, t.createdAt),
+    uniqueIndex("feedback_survey_once_idx")
+      .on(t.userId, t.kind)
+      .where(sql`kind <> 'report'`),
+  ],
 );

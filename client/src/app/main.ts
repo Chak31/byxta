@@ -43,6 +43,7 @@ import {
 } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
 import { bindTutorialUi, hideTutorial, refreshTutorial } from "./tutorial";
+import { REPORT_ICON, mountFeedback, unmountFeedback } from "./feedback";
 import { applyOAuthSession, beginOAuth, confirmOAuthLink, consumeOAuthFragment, oauthProviders } from "./oauth";
 import type { OAuthProvider } from "@buhta/shared/oauth";
 import {
@@ -915,6 +916,9 @@ function showIsland(islandId: string): void {
       <div class="hud__res" id="hudRes"></div>
       <div class="hud__right">
         <span class="hud__clock" id="gameClock">--:--</span>
+        <button type="button" id="fbReport" class="hud__icon" aria-label="${t("fb.button")}" title="${t("fb.button")}">
+          ${REPORT_ICON}
+        </button>
         <button type="button" id="menuToggle" class="hud__icon" aria-label="${t("main.064")}" aria-expanded="false">
           ${ICON_GEAR}
         </button>
@@ -2354,6 +2358,7 @@ function showIsland(islandId: string): void {
     item.onclick = async () => {
       const act = item.dataset.act;
       if (act === "logout") {
+        unmountFeedback();
         clearSession();
         location.reload();
         return;
@@ -2380,6 +2385,9 @@ function showIsland(islandId: string): void {
 
   // Отладочная панель слева. По умолчанию спрятана, включается клавишей «\»
   // или адресом ?debug=1. Ради неё и держим отдельное состояние в сцене.
+  // Обратная связь закрытого теста (этап 1.11): кнопка жалобы в HUD и карточка опроса.
+  mountFeedback();
+
   debugPanel?.destroy();
   debugPanel = mountDebugPanel(scene, {
     // Отладочные действия живут на сервере: удаляют и с острова, и из инвентаря.

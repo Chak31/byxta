@@ -20,6 +20,14 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
   .bar { height: 10px; background: #d8e6fb; border-radius: 5px; overflow: hidden; min-width: 120px; }
   .bar > span { display: block; height: 100%; background: #1f6feb; }
   .error { color: #b42318; margin-top: 12px; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .card { background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 10px 14px; min-width: 150px; }
+  .card b { display: block; font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .card span { color: #55646f; font-size: 13px; }
+  .report { background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+  .report__head { color: #55646f; font-size: 12.5px; margin-bottom: 4px; }
+  .report__text { white-space: pre-wrap; }
+  .empty { color: #55646f; }
 </style>
 </head>
 <body>
@@ -47,6 +55,16 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
   </thead>
   <tbody id="tutorialRows"></tbody>
 </table>
+<h2>Ответы и жалобы (обратная связь теста)</h2>
+<div class="cards" id="fbCards"></div>
+<table>
+  <thead>
+    <tr><th>Опрос</th><th class="num">Ответов</th><th class="num">Средняя оценка</th><th class="num">С текстом</th><th>Распределение вариантов</th></tr>
+  </thead>
+  <tbody id="fbRows"></tbody>
+</table>
+<h2>Последние жалобы</h2>
+<div id="fbReports"></div>
 <div class="error" id="error"></div>
 <script>
 (function () {
@@ -79,6 +97,70 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
       tbody.appendChild(tr);
     });
   }
+  var SURVEY_LABELS = {
+    survey_first_session: "После первого сеанса",
+    survey_day3: "На третий день"
+  };
+  var PROBLEM_LABELS = {
+    bug: "ошибка",
+    lag: "тормозит",
+    cant_proceed: "не могу продолжить",
+    unclear: "непонятно",
+    other: "другое",
+    unspecified: "без выбора"
+  };
+  function card(value, label) {
+    return "<div class='card'><b>" + value + "</b><span>" + label + "</span></div>";
+  }
+  function renderFeedback(fb) {
+    var surveys = fb.surveys || [];
+    var answered = surveys.reduce(function (sum, s) { return sum + s.answers; }, 0);
+    var stars = surveys.filter(function (s) { return s.averageStars !== null; });
+    var average = stars.length
+      ? (stars.reduce(function (sum, s) { return sum + s.averageStars; }, 0) / stars.length).toFixed(2)
+      : "—";
+    document.getElementById("fbCards").innerHTML =
+      card(answered, "ответов на опросы") +
+      card(average, "средняя оценка") +
+      card(fb.reports.count, "жалоб") +
+      (fb.answerLag.averageDays === null ? "" : card(fb.answerLag.averageDays, "дней до ответа"));
+
+    var tbody = document.getElementById("fbRows");
+    tbody.innerHTML = "";
+    surveys.forEach(function (survey) {
+      var tr = document.createElement("tr");
+      var choiceText = Object.keys(survey.choices).map(function (key) {
+        return survey.choices[key].map(function (o) { return o.value + ": " + o.count; }).join(", ");
+      }).join(" | ");
+      var scaleText = Object.keys(survey.scales).map(function (key) {
+        return key + ": " + (survey.scales[key] === null ? "—" : survey.scales[key]);
+      }).join(", ");
+      tr.innerHTML = "<td></td><td class='num'>" + survey.answers + "</td><td class='num'>" +
+        (survey.averageStars === null ? "—" : survey.averageStars) + "</td><td class='num'>" +
+        (survey.commentRate * 100).toFixed(0) + "%</td><td></td>";
+      tr.firstChild.textContent = SURVEY_LABELS[survey.kind] || survey.kind;
+      tr.lastChild.textContent = [choiceText, scaleText].filter(Boolean).join(" | ") || "—";
+      tbody.appendChild(tr);
+    });
+
+    var host = document.getElementById("fbReports");
+    host.innerHTML = "";
+    (fb.reports.latest || []).forEach(function (report) {
+      var problem = PROBLEM_LABELS[report.answers.problem] || report.answers.problem || PROBLEM_LABELS.unspecified;
+      var div = document.createElement("div");
+      div.className = "report";
+      var head = document.createElement("div");
+      head.className = "report__head";
+      head.textContent = report.createdAt.slice(0, 16).replace("T", " ") + " · " + problem;
+      var text = document.createElement("div");
+      text.className = "report__text";
+      text.textContent = report.comment || "(без текста)";
+      div.appendChild(head);
+      div.appendChild(text);
+      host.appendChild(div);
+    });
+    if (!(fb.reports.latest || []).length) host.innerHTML = "<div class='empty'>Жалоб за период нет.</div>";
+  }
   function load() {
     var token = document.getElementById("token").value.trim();
     var days = document.getElementById("days").value;
@@ -95,12 +177,14 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
       });
     }
     // Обе воронки считаются по одной когорте, поэтому грузим их вместе.
-    Promise.all([ask("/admin/funnel"), ask("/admin/tutorial-funnel")]).then(function (reports) {
+    Promise.all([ask("/admin/funnel"), ask("/admin/tutorial-funnel"), ask("/admin/feedback")]).then(function (reports) {
       var report = reports[0];
       document.getElementById("meta").textContent =
         "Когорта: " + report.cohortSize + " регистраций, период " + report.from + " — " + report.to;
       renderRows(report, "rows");
       renderRows(reports[1], "tutorialRows");
+      // Обратная связь — часть точки проверки этапа 1.11: метрики и жалобы на одном экране.
+      renderFeedback(reports[2]);
     }).catch(function (err) {
       errorEl.textContent = err.message;
     });
