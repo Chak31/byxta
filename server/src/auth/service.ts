@@ -6,6 +6,7 @@ import type { Db } from "../db";
 import type { Mailer } from "../mailer";
 import { countWithin, takeSlot } from "../ratelimit";
 import { trackEvent } from "../analytics";
+import { tutorialSignal } from "../tutorial";
 import { builders, emailCodes, passwordResets, refreshTokens, resources, ships, users } from "../schema";
 import type { Resource } from "@buhta/shared/buildingKinds";
 import { islandStartBonus } from "@buhta/shared/contracts";
@@ -348,6 +349,8 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
       const granted = await grantStarterKit(db, userId, islandId);
       await trackEvent(db, userId, "island_chosen");
       if (granted) await trackEvent(db, userId, "first_ship");
+      // Первый шаг туториала закрыт самим выбором острова.
+      await tutorialSignal(db, userId, { type: "island_chosen" });
     },
   };
 }

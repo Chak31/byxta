@@ -17,6 +17,7 @@ import { makeCurrentUser } from "./currentUser";
 import { createWorldClock } from "./worldClock";
 import { registerWorldRoutes } from "./worldRoutes";
 import { registerAnalyticsRoutes } from "./analyticsRoutes";
+import { registerTutorialRoutes } from "./tutorialRoutes";
 import { bearerMatches } from "./adminAuth";
 import { loggerOptions, logServerError, requestIdFrom } from "./telemetry/logging";
 import { registry, httpRequestDuration } from "./telemetry/metrics";
@@ -129,12 +130,12 @@ export function buildApp({
 
   // Верфь и корабли (этап 1.6). Таймер стройки проверяется при каждом чтении флота.
   const ships = createShipService(db);
-  registerShipRoutes(app, { ships, jwtSecret });
+  registerShipRoutes(app, { ships, jwtSecret, db });
 
   // Контракты (этап 1.7): что просят сделать и что за это дают. Выполнение считается
   // по постройкам и кораблям, награда выдаётся один раз.
   const contracts = createContractService(db);
-  registerContractRoutes(app, { contracts, jwtSecret });
+  registerContractRoutes(app, { contracts, jwtSecret, db });
 
   // Ресурсы, магазин декора, отладочные действия. allowDevTools привязан к
   // DEV_EXPOSE_CODE: в продакшене разрушительные маршруты отвечают 403.
@@ -148,6 +149,9 @@ export function buildApp({
 
   // Воронка новичка (этап 1.10): клиентские события и админ-дашборд.
   registerAnalyticsRoutes(app, { db, jwtSecret, adminToken: analyticsAdminToken });
+
+  // Туториал-капитан (этап 1.8): состояние шага живёт на сервере, клиент только показывает подсказку.
+  registerTutorialRoutes(app, { db, jwtSecret });
 
   return app;
 }

@@ -109,6 +109,21 @@ export const decorInventory = app.table(
   (t) => [primaryKey({ columns: [t.userId, t.kind] })],
 );
 
+/**
+ * Прогресс туториала-капитана (этап 1.8). Одна строка на игрока.
+ *
+ * step хранит текущий шаг либо одно из терминальных значений `done` и `skipped`.
+ * finished_at заполняется, когда туториал закончен или пропущен.
+ */
+export const tutorialProgress = app.table("tutorial_progress", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  step: text("step").notNull().default("choose_island"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
 /** Открытые ступени исследований: по строке на купленную. */
 export const research = app.table(
   "research",

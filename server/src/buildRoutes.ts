@@ -3,6 +3,7 @@ import type { Db } from "./db";
 import { AuthError } from "./auth/service";
 import { verifyAccessToken } from "./auth/tokens";
 import { trackEvent } from "./analytics";
+import { tutorialSignal } from "./tutorial";
 import { BUILDING_KINDS, BuildError, type BuildingKind, type BuildService } from "./buildings";
 import type { Rotation } from "@buhta/shared/placement";
 
@@ -56,6 +57,8 @@ export function registerBuildRoutes(app: FastifyInstance, deps: { build: BuildSe
       const userId = await currentUserId(req.headers.authorization);
       const created = await build.place(userId, req.body);
       await trackEvent(db, userId, "first_building");
+      // Туториал двигается только на нужный шаг: любая другая постройка подсказку не сбивает.
+      await tutorialSignal(db, userId, { type: "building_placed", kind: req.body.kind });
       return reply.code(201).send(created);
     },
   );

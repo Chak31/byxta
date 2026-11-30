@@ -9,13 +9,18 @@ import type { FastifyInstance } from "fastify";
 import { AuthError } from "./auth/service";
 import { verifyAccessToken } from "./auth/tokens";
 import { ShipError, type ShipService } from "./ships";
+import type { Db } from "./db";
+import { tutorialSignal } from "./tutorial";
 import { SHIP_KINDS } from "@buhta/shared/shipKinds";
 
 const shipKindSchema = { type: "string", enum: [...SHIP_KINDS] };
 const idParam = { type: "string", minLength: 1, maxLength: 64 };
 
-export function registerShipRoutes(app: FastifyInstance, deps: { ships: ShipService; jwtSecret: string }) {
-  const { ships, jwtSecret } = deps;
+export function registerShipRoutes(
+  app: FastifyInstance,
+  deps: { ships: ShipService; jwtSecret: string; db: Db },
+) {
+  const { ships, jwtSecret, db } = deps;
 
   async function currentUserId(authorization: string | undefined): Promise<string> {
     const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -45,6 +50,8 @@ export function registerShipRoutes(app: FastifyInstance, deps: { ships: ShipServ
     async (req, reply) => {
       const userId = await currentUserId(req.headers.authorization);
       const created = await ships.build(userId, req.body);
+      // Заказ на верфи закрывает шаг «постройте первый корабль» в туториале.
+      await tutorialSignal(db, userId, { type: "ship_ordered" });
       return reply.code(201).send(created);
     },
   );

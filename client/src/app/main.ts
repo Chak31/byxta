@@ -41,6 +41,7 @@ import {
   passwordStrength,
 } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
+import { bindTutorialUi, hideTutorial, refreshTutorial } from "./tutorial";
 import {
   BUILDING_DEFS,
   BUILDING_KINDS,
@@ -900,6 +901,8 @@ function showIsland(islandId: string): void {
   scene.enableCameraControl();
   // Время на острове идёт своим ходом.
   scene.setClockRunning(true);
+  // Подсказка туториала приходит с сервера: клиент не решает, какой шаг текущий.
+  void refreshTutorial();
   canvas.hidden = false;
   canvas.classList.remove("is-blurred");
   scrim.hidden = true;
@@ -1957,6 +1960,8 @@ function showIsland(islandId: string): void {
       await authed("POST", `/me/contracts/${encodeURIComponent(kind)}/claim`);
       await reloadPlayer();
       await reloadContracts();
+      // Награда получена — последний шаг туториала закрыт.
+      void refreshTutorial();
     } catch (err) {
       console.error("claimContract:", err);
       setError(contractErrorText(err));
@@ -1971,6 +1976,7 @@ function showIsland(islandId: string): void {
       await authed("POST", "/me/ships", { kind });
       await reloadPlayer();
       await reloadFleet();
+      void refreshTutorial();
     } catch (err) {
       setError(shipErrorText(err));
     }
@@ -2141,6 +2147,8 @@ function showIsland(islandId: string): void {
         anchorJ: placed.anchorJ,
         rot: placed.rot,
       });
+      // Могла закрыться подсказка туториала (склад, верфь) — перечитываем шаг.
+      void refreshTutorial();
       // Строится — сразу показываем таймер над зданием, не дожидаясь перечитки списка.
       if (created.status === "building") {
         // Сразу леса и таймер, не дожидаясь перечитки списка.
@@ -2585,6 +2593,7 @@ function closeSheet(): void {
 
 function bindLogout(): void {
   (document.getElementById("logout") as HTMLButtonElement).onclick = () => {
+    hideTutorial();
     clearSession();
     location.reload();
   };
@@ -2593,8 +2602,11 @@ function bindLogout(): void {
 async function enterAfterLogin(): Promise<void> {
   const me = await authed<Me>("GET", "/auth/me");
   trackClientEvent("session_start");
+  bindTutorialUi();
   if (me.islandId) showIsland(me.islandId);
   else showIslands();
+  // Остров не выбран — туториал всё равно уже начался: первый шаг это выбор острова.
+  void refreshTutorial();
 }
 
 async function start(): Promise<void> {

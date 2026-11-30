@@ -8,6 +8,7 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
 <style>
   body { font: 15px/1.4 system-ui, sans-serif; margin: 24px; color: #1d2b36; background: #f6f8fa; }
   h1 { font-size: 20px; margin: 0 0 16px; }
+  h2 { font-size: 16px; margin: 28px 0 12px; }
   .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
   input, select, button { font: inherit; padding: 6px 10px; border: 1px solid #b9c4cf; border-radius: 6px; background: #fff; }
   button { cursor: pointer; background: #1f6feb; color: #fff; border-color: #1f6feb; }
@@ -39,6 +40,13 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
   </thead>
   <tbody id="rows"></tbody>
 </table>
+<h2>Туториал-капитан: до какого шага доходят новички</h2>
+<table>
+  <thead>
+    <tr><th>Шаг</th><th class="num">Игроков</th><th class="num">От предыдущего</th><th class="num">От регистрации</th><th>Доля</th></tr>
+  </thead>
+  <tbody id="tutorialRows"></tbody>
+</table>
 <div class="error" id="error"></div>
 <script>
 (function () {
@@ -48,13 +56,16 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
     first_building: "Первая постройка",
     first_ship: "Первый корабль",
     contract_completed: "Первый контракт выполнен",
-    returned_next_day: "Вернулся в другой день"
+    returned_next_day: "Вернулся в другой день",
+    tutorial_choose_island: "Туториал: остров выбран",
+    tutorial_build_warehouse: "Туториал: склад",
+    tutorial_build_shipyard: "Туториал: верфь",
+    tutorial_build_ship: "Туториал: корабль",
+    tutorial_claim_contract: "Туториал: награда получена"
   };
   function pct(v) { return v === null ? "—" : (v * 100).toFixed(1) + "%"; }
-  function render(report) {
-    document.getElementById("meta").textContent =
-      "Когорта: " + report.cohortSize + " регистраций, период " + report.from + " — " + report.to;
-    var tbody = document.getElementById("rows");
+  function renderRows(report, tbodyId) {
+    var tbody = document.getElementById(tbodyId);
     tbody.innerHTML = "";
     report.funnel.forEach(function (row) {
       var tr = document.createElement("tr");
@@ -73,13 +84,23 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
     var errorEl = document.getElementById("error");
     errorEl.textContent = "";
     if (!token) { errorEl.textContent = "Нужен токен администратора."; return; }
-    fetch("/admin/funnel?days=" + encodeURIComponent(days), {
-      headers: { authorization: "Bearer " + token }
-    }).then(function (res) {
-      if (res.status === 401) throw new Error("Токен не подошёл (401).");
-      if (!res.ok) throw new Error("Ошибка сервера: " + res.status);
-      return res.json();
-    }).then(render).catch(function (err) {
+    function ask(path) {
+      return fetch(path + "?days=" + encodeURIComponent(days), {
+        headers: { authorization: "Bearer " + token }
+      }).then(function (res) {
+        if (res.status === 401) throw new Error("Токен не подошёл (401).");
+        if (!res.ok) throw new Error("Ошибка сервера: " + res.status);
+        return res.json();
+      });
+    }
+    // Обе воронки считаются по одной когорте, поэтому грузим их вместе.
+    Promise.all([ask("/admin/funnel"), ask("/admin/tutorial-funnel")]).then(function (reports) {
+      var report = reports[0];
+      document.getElementById("meta").textContent =
+        "Когорта: " + report.cohortSize + " регистраций, период " + report.from + " — " + report.to;
+      renderRows(report, "rows");
+      renderRows(reports[1], "tutorialRows");
+    }).catch(function (err) {
       errorEl.textContent = err.message;
     });
   }

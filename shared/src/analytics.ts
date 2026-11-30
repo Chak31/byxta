@@ -11,6 +11,12 @@ export const SERVER_EVENTS = [
   "first_building",
   "first_ship",
   "contract_completed",
+  // Шаги туториала (этап 1.8): событие пишется в момент, когда шаг закрыт.
+  "tutorial_choose_island",
+  "tutorial_build_warehouse",
+  "tutorial_build_shipyard",
+  "tutorial_build_ship",
+  "tutorial_claim_contract",
 ] as const;
 
 export const CLIENT_EVENTS = ["session_start", "exit"] as const;
@@ -31,6 +37,21 @@ export const FUNNEL_STEPS = [
 
 export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 
+/**
+ * Воронка по шагам туториала-капитана (этап 1.8). Отдельно от общей: здесь видно,
+ * на каком именно шаге подсказки новички отваливаются.
+ */
+export const TUTORIAL_FUNNEL_STEPS = [
+  "registered",
+  "tutorial_choose_island",
+  "tutorial_build_warehouse",
+  "tutorial_build_shipyard",
+  "tutorial_build_ship",
+  "tutorial_claim_contract",
+] as const;
+
+export type TutorialFunnelStep = (typeof TUTORIAL_FUNNEL_STEPS)[number];
+
 export interface FunnelRow {
   step: FunnelStep;
   users: number;
@@ -49,10 +70,21 @@ export function isClientEvent(value: unknown): value is ClientEvent {
  * Шаг без игроков даёт 0, а не NaN, даже когда предыдущий шаг пуст.
  */
 export function computeFunnel(counts: Partial<Record<FunnelStep, number>>): FunnelRow[] {
+  return computeStepTable(FUNNEL_STEPS, counts) as FunnelRow[];
+}
+
+/**
+ * Общая таблица воронки: любой список шагов в заданном порядке. Неизвестный класс шагов
+ * не отличается от пустого, поэтому шаг без игроков даёт 0, а не NaN.
+ */
+export function computeStepTable(
+  steps: readonly string[],
+  counts: Partial<Record<string, number>>,
+): Array<{ step: string; users: number; fromPrevious: number | null; fromStart: number }> {
   const start = counts.registered ?? 0;
-  const rows: FunnelRow[] = [];
+  const rows: Array<{ step: string; users: number; fromPrevious: number | null; fromStart: number }> = [];
   let previous: number | null = null;
-  for (const step of FUNNEL_STEPS) {
+  for (const step of steps) {
     const users = counts[step] ?? 0;
     const fromPrevious = previous === null ? null : previous === 0 ? 0 : users / previous;
     const fromStart = start === 0 ? 0 : users / start;

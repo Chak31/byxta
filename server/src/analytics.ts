@@ -1,5 +1,12 @@
 import { sql } from "drizzle-orm";
-import { computeFunnel, type AnalyticsEvent, type FunnelRow, type FunnelStep } from "@buhta/shared/analytics";
+import {
+  TUTORIAL_FUNNEL_STEPS,
+  computeFunnel,
+  computeStepTable,
+  type AnalyticsEvent,
+  type FunnelRow,
+  type FunnelStep,
+} from "@buhta/shared/analytics";
 import type { Db } from "./db";
 import { analyticsEvents } from "./schema";
 import { analyticsEventsTotal } from "./telemetry/metrics";
@@ -33,6 +40,56 @@ export interface FunnelReport {
   /** Сколько игроков зарегистрировалось за период: это входная когорта воронки. */
   cohortSize: number;
   funnel: FunnelRow[];
+}
+
+export interface StepFunnelReport {
+  from: string;
+  to: string;
+  days: number;
+  cohortSize: number;
+  funnel: Array<{ step: string; users: number; fromPrevious: number | null; fromStart: number }>;
+}
+
+/**
+ * Воронка по шагам туториала (этап 1.8). Считается по той же когорте, что и общая:
+ * регистрации за период, поэтому доли сопоставимы между собой.
+ */
+export async function loadTutorialFunnel(db: Db, days: number, now: Date = new Date()): Promise<StepFunnelReport> {
+  const to = utcDay(now);
+  const from = utcDay(new Date(now.getTime() - (days - 1) * DAY_MS));
+
+  const stepRows = (
+    await db.execute(sql`
+      WITH cohort AS (
+        SELECT user_id FROM app.analytics_events WHERE event = 'registered' AND day >= ${from}
+      )
+      SELECT e.event AS event, count(DISTINCT e.user_id)::int AS users
+      FROM app.analytics_events e
+      JOIN cohort c ON c.user_id = e.user_id
+      WHERE e.event LIKE 'tutorial_%'
+      GROUP BY e.event
+    `)
+  ).rows as Array<{ event: string; users: number }>;
+
+  const counts: Partial<Record<string, number>> = {};
+  for (const row of stepRows) counts[row.event] = row.users;
+
+  const registered = (
+    await db.execute(sql`
+      SELECT count(DISTINCT user_id)::int AS users
+      FROM app.analytics_events
+      WHERE event = 'registered' AND day >= ${from}
+    `)
+  ).rows as Array<{ users: number }>;
+  counts.registered = registered[0]?.users ?? 0;
+
+  return {
+    from,
+    to,
+    days,
+    cohortSize: counts.registered ?? 0,
+    funnel: computeStepTable(TUTORIAL_FUNNEL_STEPS, counts),
+  };
 }
 
 /**

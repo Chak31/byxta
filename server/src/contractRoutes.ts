@@ -9,6 +9,8 @@ import type { FastifyInstance } from "fastify";
 import { AuthError } from "./auth/service";
 import { verifyAccessToken } from "./auth/tokens";
 import type { ContractService } from "./contracts";
+import type { Db } from "./db";
+import { tutorialSignal } from "./tutorial";
 import { STARTER_CONTRACTS } from "@buhta/shared/contracts";
 
 const kindParam = {
@@ -16,8 +18,11 @@ const kindParam = {
   enum: STARTER_CONTRACTS.map((c) => c.kind),
 };
 
-export function registerContractRoutes(app: FastifyInstance, deps: { contracts: ContractService; jwtSecret: string }) {
-  const { contracts, jwtSecret } = deps;
+export function registerContractRoutes(
+  app: FastifyInstance,
+  deps: { contracts: ContractService; jwtSecret: string; db: Db },
+) {
+  const { contracts, jwtSecret, db } = deps;
 
   async function currentUserId(authorization: string | undefined): Promise<string> {
     const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -46,7 +51,10 @@ export function registerContractRoutes(app: FastifyInstance, deps: { contracts: 
     },
     async (req) => {
       const userId = await currentUserId(req.headers.authorization);
-      return await contracts.claim(userId, req.params.kind);
+      const result = await contracts.claim(userId, req.params.kind);
+      // Награда получена — туториал закрывает последний шаг.
+      await tutorialSignal(db, userId, { type: "contract_claimed" });
+      return result;
     },
   );
 }

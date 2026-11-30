@@ -10,7 +10,7 @@ import type { FastifyInstance } from "fastify";
 import { CLIENT_EVENTS } from "@buhta/shared/analytics";
 import type { Db } from "./db";
 import { makeCurrentUser } from "./currentUser";
-import { trackEvent, loadFunnel } from "./analytics";
+import { trackEvent, loadFunnel, loadTutorialFunnel } from "./analytics";
 import { bearerMatches } from "./adminAuth";
 import { FUNNEL_DASHBOARD_HTML } from "./funnelDashboard";
 
@@ -60,6 +60,25 @@ export function registerAnalyticsRoutes(app: FastifyInstance, { db, jwtSecret, a
         return reply.code(401).send({ error: "unauthorized" });
       }
       return loadFunnel(db, req.query.days ?? 30);
+    },
+  );
+
+  app.get<{ Querystring: { days?: number } }>(
+    "/admin/tutorial-funnel",
+    {
+      schema: {
+        querystring: {
+          type: "object",
+          additionalProperties: false,
+          properties: { days: { type: "integer", minimum: 1, maximum: 365, default: 30 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!bearerMatches(req.headers.authorization, adminToken)) {
+        return reply.code(401).send({ error: "unauthorized" });
+      }
+      return loadTutorialFunnel(db, req.query.days ?? 30);
     },
   );
 

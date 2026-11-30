@@ -414,4 +414,13 @@ export const RU: Readonly<Record<string, string>> = {
   "bwin.025": "из",
   "bwin.026": "Закрыть",
   "bwin.027": "Можно ставить только у воды",
+
+  // Туториал-капитан (этап 1.8).
+  "tutorial.step": "Подсказка {n} из {total}",
+  "tutorial.choose_island": "Выберите остров: с него начнётся ваша бухта",
+  "tutorial.build_warehouse": "Постройте склад — он примет первые грузы",
+  "tutorial.build_shipyard": "Постройте верфь у воды: без неё флот не растёт",
+  "tutorial.build_ship": "Закажите корабль на верфи",
+  "tutorial.claim_contract": "Заберите награду за выполненный контракт",
+  "tutorial.skip": "Пропустить подсказки",
 };
