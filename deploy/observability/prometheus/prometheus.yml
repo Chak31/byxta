@@ -1,0 +1,19 @@
+# Prometheus: скрейп метрик сервера Buhta (эндпоинт /metrics).
+# Запуск: docker compose --profile observability up -d
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: buhta-server
+    metrics_path: /metrics
+    scheme: http
+    # Сервер запущен на хосте (PORT=3000). Из контейнера он доступен через host.docker.internal.
+    static_configs:
+      - targets: ["host.docker.internal:3000"]
+        labels:
+          service: buhta-server
+    # Если задан METRICS_TOKEN на сервере, раскомментируйте и положите токен в файл:
+    # authorization:
+    #   type: Bearer
+    #   credentials_file: /etc/prometheus/metrics_token
