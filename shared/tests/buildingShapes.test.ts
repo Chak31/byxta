@@ -103,7 +103,9 @@ check("ратуша открыта с начала", isUnlocked("townhall", 1));
 check("склад открыт с начала", isUnlocked("warehouse", 1));
 check("маяк закрыт на 1 уровне", !isUnlocked("lighthouse", 1));
 check("маяк открыт на 2", isUnlocked("lighthouse", 2));
-check("верфь на 3", isUnlocked("shipyard", 3) && !isUnlocked("shipyard", 2));
+// Верфь открыта сразу с ратушей 1 ур.: иначе первый корабль в первую сессию недостижим.
+check("верфь открыта с 1 уровня ратуши", isUnlocked("shipyard", 1));
+check("на 3 уровне верфь больше не открывается", isUnlocked("shipyard", 3));
 check("таверна на 4", isUnlocked("tavern", 4) && !isUnlocked("tavern", 3));
 check("порт на 5", isUnlocked("port", 5) && !isUnlocked("port", 4));
 check("башня на 5", isUnlocked("tower", 5));

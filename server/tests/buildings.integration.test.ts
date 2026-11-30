@@ -178,9 +178,9 @@ describe("список и каталог", () => {
     expect(hall.maxLevel).toBe(30);
   });
 
-  it("на первом уровне ратуши открыты только ратуша и склад", async () => {
+  it("на первом уровне ратуши открыты ратуша, склад и верфь", async () => {
     const p = await player();
-    // Ратуша 1 уровня: она открывает склад, но не больше.
+    // Ратуша 1 уровня: открывает склад и верфь (иначе первый корабль недостижим), но не больше.
     await setTownhall(p, 1);
     const body = (await call("GET", "/me/buildings/catalog", p.token)).json() as {
       items: Array<{ kind: string; unlocked: boolean }>;
@@ -189,7 +189,7 @@ describe("список и каталог", () => {
     const open = body.items
       .filter((i) => i.unlocked && !i.kind.startsWith("decor_"))
       .map((i) => i.kind);
-    expect(open.sort()).toEqual(["townhall", "warehouse"]);
+    expect(open.sort()).toEqual(["shipyard", "townhall", "warehouse"]);
   });
 
   it("список отдаёт строителей", async () => {

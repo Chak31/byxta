@@ -110,7 +110,9 @@ export const BUILDING_DEFS: Record<BuildingKind, BuildingDef> = {
   lighthouse: def("lighthouse", "Маяк", { along: 1, across: 1 }, 5.5, 30, 2, "scouting", {
     removable: true,
   }),
-  shipyard: def("shipyard", "Верфь", { along: 3, across: 2 }, 1.4, 30, 3, "fleet", { needsWater: true }),
+  // Верфь стоит у воды и открыта сразу, как только поставлена ратуша: иначе первый корабль
+  // в первую сессию недостижим (ратуша 3 — это часы прокачки и ресурсы, которых на старте нет).
+  shipyard: def("shipyard", "Верфь", { along: 3, across: 2 }, 1.4, 30, 1, "fleet", { needsWater: true }),
   tavern: def("tavern", "Таверна", { along: 2, across: 2 }, 2.0, 30, 4, "fleet"),
   port: def("port", "Порт", { along: 2, across: 2 }, 0.6, 30, 5, "fleet", { needsWater: true }),
   tower: def("tower", "Башня", { along: 1, across: 1 }, 4.0, 15, 5, "defense"),
@@ -372,9 +374,9 @@ export interface Unlock {
 }
 
 export const TOWNHALL_UNLOCKS: readonly Unlock[] = [
-  { level: 1, kinds: ["townhall", "warehouse"] },
+  { level: 1, kinds: ["townhall", "warehouse", "shipyard"] },
   { level: 2, kinds: ["lighthouse"] },
-  { level: 3, kinds: ["shipyard"] },
+  { level: 3, kinds: [] },
   { level: 4, kinds: ["tavern"] },
   { level: 5, kinds: ["port", "tower"], note: "исследования, башня ×2" },
   { level: 6, kinds: ["battery"], note: "бой" },

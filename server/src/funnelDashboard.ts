@@ -58,6 +58,7 @@ export const FUNNEL_DASHBOARD_HTML = `<!doctype html>
     contract_completed: "Первый контракт выполнен",
     returned_next_day: "Вернулся в другой день",
     tutorial_choose_island: "Туториал: остров выбран",
+    tutorial_build_townhall: "Туториал: ратуша",
     tutorial_build_warehouse: "Туториал: склад",
     tutorial_build_shipyard: "Туториал: верфь",
     tutorial_build_ship: "Туториал: корабль",

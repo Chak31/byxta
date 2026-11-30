@@ -1,15 +1,21 @@
 /**
  * Туториал-капитан (этап 1.8).
  *
- * Пять шагов от первого острова до первой награды. Шаг закрывается игровым событием,
+ * Шесть шагов от первого острова до первой награды. Шаг закрывается игровым событием,
  * а не кнопкой «далее»: сервер двигает прогресс только когда действие реально произошло.
  * Состояние живёт на сервере, поэтому туториал продолжается в новой вкладке и на другом
  * устройстве. Шаг всегда можно пропустить — интерфейс при этом не блокируется.
+ *
+ * Порядок повторяет правила игры: без ратуши ничего не строится, поэтому ратуша — первый
+ * шаг; склад открывается вместе с ней; верфь стоит у воды. Стартового набора ресурсов
+ * (800 дерева, 300 ткани, 150 металла) хватает ровно на эти три постройки, поэтому
+ * туториал проходится без ожидания добычи.
  */
 import type { BuildingKind } from "./buildingKinds";
 
 export const TUTORIAL_STEPS = [
   "choose_island",
+  "build_townhall",
   "build_warehouse",
   "build_shipyard",
   "build_ship",
@@ -57,6 +63,8 @@ export function stepSatisfiedBy(step: TutorialStep, signal: TutorialSignal): boo
   switch (step) {
     case "choose_island":
       return signal.type === "island_chosen";
+    case "build_townhall":
+      return signal.type === "building_placed" && signal.kind === "townhall";
     case "build_warehouse":
       return signal.type === "building_placed" && signal.kind === "warehouse";
     case "build_shipyard":

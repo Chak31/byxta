@@ -34,17 +34,26 @@ async function satisfiedSignals(db: Db, userId: string): Promise<TutorialSignal[
     await db.execute(sql`
       SELECT
         ((SELECT u.island_id FROM app.users u WHERE u.id = ${userId}) IS NOT NULL) AS island,
+        EXISTS (SELECT 1 FROM app.buildings b WHERE b.user_id = ${userId} AND b.kind = 'townhall') AS townhall,
         EXISTS (SELECT 1 FROM app.buildings b WHERE b.user_id = ${userId} AND b.kind = 'warehouse') AS warehouse,
         EXISTS (SELECT 1 FROM app.buildings b WHERE b.user_id = ${userId} AND b.kind = 'shipyard') AS shipyard,
         EXISTS (SELECT 1 FROM app.ship_builds s WHERE s.user_id = ${userId}) AS ship,
         EXISTS (SELECT 1 FROM app.contracts c WHERE c.user_id = ${userId} AND c.claimed_at IS NOT NULL) AS claimed
     `)
-  ).rows as Array<{ island: boolean; warehouse: boolean; shipyard: boolean; ship: boolean; claimed: boolean }>;
+  ).rows as Array<{
+    island: boolean;
+    townhall: boolean;
+    warehouse: boolean;
+    shipyard: boolean;
+    ship: boolean;
+    claimed: boolean;
+  }>;
 
   const row = rows[0];
   if (!row) return [];
   const signals: TutorialSignal[] = [];
   if (row.island) signals.push({ type: "island_chosen" });
+  if (row.townhall) signals.push({ type: "building_placed", kind: "townhall" });
   if (row.warehouse) signals.push({ type: "building_placed", kind: "warehouse" });
   if (row.shipyard) signals.push({ type: "building_placed", kind: "shipyard" });
   if (row.ship) signals.push({ type: "ship_ordered" });

@@ -13,6 +13,7 @@ export const SERVER_EVENTS = [
   "contract_completed",
   // Шаги туториала (этап 1.8): событие пишется в момент, когда шаг закрыт.
   "tutorial_choose_island",
+  "tutorial_build_townhall",
   "tutorial_build_warehouse",
   "tutorial_build_shipyard",
   "tutorial_build_ship",
@@ -44,6 +45,7 @@ export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 export const TUTORIAL_FUNNEL_STEPS = [
   "registered",
   "tutorial_choose_island",
+  "tutorial_build_townhall",
   "tutorial_build_warehouse",
   "tutorial_build_shipyard",
   "tutorial_build_ship",

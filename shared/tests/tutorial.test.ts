@@ -26,6 +26,7 @@ import { TUTORIAL_FUNNEL_STEPS, computeStepTable } from "../src/analytics";
  */
 
 const island: TutorialSignal = { type: "island_chosen" };
+const townhall: TutorialSignal = { type: "building_placed", kind: "townhall" };
 const warehouse: TutorialSignal = { type: "building_placed", kind: "warehouse" };
 const shipyard: TutorialSignal = { type: "building_placed", kind: "shipyard" };
 const ship: TutorialSignal = { type: "ship_ordered" };
@@ -35,6 +36,7 @@ describe("шаги туториала", () => {
   it("объявлены в порядке прохождения и без повторов", () => {
     expect(TUTORIAL_STEPS).toEqual([
       "choose_island",
+      "build_townhall",
       "build_warehouse",
       "build_shipyard",
       "build_ship",
@@ -46,6 +48,7 @@ describe("шаги туториала", () => {
   it("stepIndex и nextStep идут по порядку, последний шаг ведёт в null", () => {
     expect(stepIndex("choose_island")).toBe(0);
     expect(stepIndex("claim_contract")).toBe(TUTORIAL_STEPS.length - 1);
+    expect(nextStep("build_townhall")).toBe("build_warehouse");
     expect(nextStep("build_warehouse")).toBe("build_shipyard");
     expect(nextStep("claim_contract")).toBeNull();
   });
@@ -63,11 +66,15 @@ describe("шаги туториала", () => {
 describe("какое действие закрывает шаг", () => {
   it("выбор острова закрывает только первый шаг", () => {
     expect(stepSatisfiedBy("choose_island", island)).toBe(true);
+    expect(stepSatisfiedBy("build_townhall", island)).toBe(false);
     expect(stepSatisfiedBy("build_warehouse", island)).toBe(false);
   });
 
   it("нужна именно та постройка, а не любая", () => {
+    expect(stepSatisfiedBy("build_townhall", townhall)).toBe(true);
+    expect(stepSatisfiedBy("build_townhall", warehouse)).toBe(false);
     expect(stepSatisfiedBy("build_warehouse", warehouse)).toBe(true);
+    expect(stepSatisfiedBy("build_warehouse", townhall)).toBe(false);
     expect(stepSatisfiedBy("build_warehouse", shipyard)).toBe(false);
     expect(stepSatisfiedBy("build_shipyard", shipyard)).toBe(true);
     expect(stepSatisfiedBy("build_shipyard", warehouse)).toBe(false);
@@ -88,12 +95,13 @@ describe("advanceTutorial", () => {
   });
 
   it("своё действие двигает ровно на один шаг", () => {
-    expect(advanceTutorial("choose_island", island)).toBe("build_warehouse");
+    expect(advanceTutorial("choose_island", island)).toBe("build_townhall");
+    expect(advanceTutorial("build_townhall", townhall)).toBe("build_warehouse");
     expect(advanceTutorial("build_warehouse", warehouse)).toBe("build_shipyard");
   });
 
   it("закрытый туториал (null) больше не двигается", () => {
-    for (const signal of [island, warehouse, shipyard, ship, claim]) {
+    for (const signal of [island, townhall, warehouse, shipyard, ship, claim]) {
       expect(advanceTutorial(null, signal)).toBeNull();
     }
   });
@@ -105,11 +113,12 @@ describe("advanceTutorial", () => {
 
 describe("reconcileTutorial", () => {
   it("догоняет сразу несколько сделанных шагов", () => {
-    expect(reconcileTutorial("choose_island", [island, warehouse, shipyard])).toBe("build_ship");
+    expect(reconcileTutorial("choose_island", [island, townhall, warehouse, shipyard])).toBe("build_ship");
   });
 
   it("останавливается на первом невыполненном действии", () => {
-    expect(reconcileTutorial("choose_island", [island, shipyard])).toBe("build_warehouse");
+    expect(reconcileTutorial("choose_island", [island, shipyard])).toBe("build_townhall");
+    expect(reconcileTutorial("choose_island", [island, townhall, shipyard])).toBe("build_warehouse");
   });
 
   it("без сигналов состояние не меняется", () => {
@@ -118,7 +127,7 @@ describe("reconcileTutorial", () => {
   });
 
   it("полный набор действий доводит до конца", () => {
-    expect(reconcileTutorial("choose_island", [island, warehouse, shipyard, ship, claim])).toBeNull();
+    expect(reconcileTutorial("choose_island", [island, townhall, warehouse, shipyard, ship, claim])).toBeNull();
   });
 });
 
@@ -161,7 +170,7 @@ describe("воронка туториала", () => {
     const rows = computeStepTable(TUTORIAL_FUNNEL_STEPS, {
       registered: 200,
       tutorial_choose_island: 160,
-      tutorial_build_warehouse: 80,
+      tutorial_build_townhall: 80,
     });
     expect(rows.map((r) => r.step)).toEqual([...TUTORIAL_FUNNEL_STEPS]);
     expect(rows[0].users).toBe(200);
