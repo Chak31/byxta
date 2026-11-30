@@ -1,4 +1,4 @@
-import { pgSchema, uuid, text, timestamp, integer, doublePrecision, date, index, primaryKey } from "drizzle-orm/pg-core";
+import { pgSchema, uuid, text, timestamp, integer, doublePrecision, date, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 
 export const app = pgSchema("app");
 
@@ -8,7 +8,8 @@ export const users = app.table("users", {
   // Ник виден другим игрокам. Уникальность без учёта регистра — отдельным
   // индексом lower(nickname) в миграции 0005.
   nickname: text("nickname").notNull(),
-  passwordHash: text("password_hash").notNull(),
+  /** null — аккаунт создан входом через OAuth (этап 1.2) и пароля ещё нет. */
+  passwordHash: text("password_hash"),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   islandId: text("island_id"),
   /** Когда выдан стартовый набор (шлюп и бонус острова). null — ещё не выдан. Один раз на игрока. */
@@ -42,6 +43,32 @@ export const passwordResets = app.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("password_resets_email_idx").on(t.email)],
+);
+
+/**
+ * Внешний вход (этап 1.2): связка «провайдер + его идентификатор игрока» с нашим аккаунтом.
+ *
+ * subject — идентификатор внутри провайдера (VK user_id, Яндекс id, Google sub). Он не меняется,
+ * даже если человек сменит почту у провайдера, поэтому вход опирается на него, а не на email.
+ * Одна строка на пару (provider, subject); у одного аккаунта может быть несколько провайдеров.
+ */
+export const oauthIdentities = app.table(
+  "oauth_identities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    subject: text("subject").notNull(),
+    /** Почта, которую провайдер отдал в момент привязки. Только для разбора спорных случаев. */
+    email: text("email"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("oauth_identities_provider_subject_key").on(t.provider, t.subject),
+    index("oauth_identities_user_idx").on(t.userId),
+  ],
 );
 
 export const buildings = app.table(

@@ -535,6 +535,42 @@ input[type="text"]:focus {
   stroke-linejoin: round;
 }
 
+/* Включённый провайдер (на сервере заданы ключи): кнопка живая, нажатие уводит на его страницу. */
+.oauth__btn:not(:disabled) {
+  cursor: pointer;
+  opacity: 1;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.oauth__btn:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--line-strong);
+}
+
+.oauth__btn:not(:disabled):focus-visible {
+  outline: 2px solid var(--line-strong);
+  outline-offset: 2px;
+}
+
+/* Плашка о том, что провайдер не передал почту. Не блокирует игру, закрывается кликом. */
+.oauth-note {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 60;
+  max-width: min(92vw, 460px);
+  padding: 12px 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+  background: rgba(18, 24, 34, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+
 .switch {
   margin: 22px 0 0;
   font-size: 13.5px;

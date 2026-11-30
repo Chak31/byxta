@@ -118,6 +118,30 @@ export async function createPlayerState(db: Db, userId: string): Promise<void> {
   await db.insert(builders).values({ userId, total: STARTING_BUILDERS }).onConflictDoNothing();
 }
 
+/**
+ * Выдать пару токенов. Вынесено из сервиса, потому что та же пара нужна входу через
+ * OAuth (этап 1.2): способ входа разный, а сессия одинаковая.
+ */
+export async function issueTokenPair(
+  db: Db,
+  userId: string,
+  jwtSecret: string,
+  familyId?: string,
+): Promise<TokenPair> {
+  const refreshToken = newRefreshToken();
+  await db.insert(refreshTokens).values({
+    userId,
+    familyId: familyId ?? randomUUID(),
+    tokenHash: hashRefreshToken(refreshToken),
+    expiresAt: new Date(Date.now() + REFRESH_TTL_SECONDS * 1000),
+  });
+  return {
+    accessToken: await signAccessToken(userId, jwtSecret),
+    refreshToken,
+    expiresIn: ACCESS_TTL_SECONDS,
+  };
+}
+
 function getDummyHash(): Promise<string> {
   dummyHash ??= argon2.hash(randomUUID());
   return dummyHash;
@@ -255,7 +279,9 @@ export function createAuthService({ db, redis, mailer, jwtSecret, exposeCode, we
         await argon2.verify(await getDummyHash(), password);
         throw new AuthError(401, "invalid_credentials");
       }
-      if (!(await argon2.verify(user.passwordHash, password))) {
+      // Аккаунт, созданный входом через провайдера, может быть без пароля: тогда вход
+      // по паролю закрыт, пока пароль не задан восстановлением.
+      if (!user.passwordHash || !(await argon2.verify(user.passwordHash, password))) {
         throw new AuthError(401, "invalid_credentials");
       }
       if (!user.emailVerifiedAt) throw new AuthError(403, "email_not_verified");

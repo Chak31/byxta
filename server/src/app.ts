@@ -18,6 +18,10 @@ import { createWorldClock } from "./worldClock";
 import { registerWorldRoutes } from "./worldRoutes";
 import { registerAnalyticsRoutes } from "./analyticsRoutes";
 import { registerTutorialRoutes } from "./tutorialRoutes";
+import { registerOAuthRoutes } from "./oauthRoutes";
+import { createOAuthService } from "./oauth/service";
+import type { OAuthClient } from "./oauth/providers";
+import type { OAuthProvider } from "@buhta/shared/oauth";
 import { bearerMatches } from "./adminAuth";
 import { loggerOptions, logServerError, requestIdFrom } from "./telemetry/logging";
 import { registry, httpRequestDuration } from "./telemetry/metrics";
@@ -31,6 +35,8 @@ export interface Deps {
   jwtSecret: string;
   exposeCode: boolean;
   webOrigin?: string;
+  /** Включённые внешние входы. Пусто — раздел входа через провайдеров выключен. */
+  oauthClients?: Partial<Record<OAuthProvider, OAuthClient>>;
   /** Уровень логов pino. По умолчанию silent: тесты и встраивание не пишут в stdout. */
   logLevel?: string;
   /** Токен для /metrics. Без него эндпоинт открыт, поэтому в проде его нужно задать. */
@@ -46,6 +52,7 @@ export function buildApp({
   jwtSecret,
   exposeCode,
   webOrigin,
+  oauthClients = {},
   logLevel = "silent",
   metricsToken,
   analyticsAdminToken,
@@ -152,6 +159,13 @@ export function buildApp({
 
   // Туториал-капитан (этап 1.8): состояние шага живёт на сервере, клиент только показывает подсказку.
   registerTutorialRoutes(app, { db, jwtSecret });
+
+  // Вход через VK ID, Яндекс ID и Google (этап 1.2). Провайдер без ключей не зарегистрирован
+  // как способ входа: /start и /callback ответят 404, кнопка в клиенте не появится.
+  registerOAuthRoutes(app, {
+    oauth: createOAuthService({ db, redis, jwtSecret, clients: oauthClients }),
+    webOrigin: webOrigin ?? "http://localhost:5173",
+  });
 
   return app;
 }

@@ -27,6 +27,7 @@ const app = buildApp({
   jwtSecret: config.jwtSecret,
   exposeCode: config.exposeCode,
   webOrigin: config.webOrigin,
+  oauthClients: config.oauthClients,
   logLevel: config.logLevel,
   metricsToken: config.metricsToken,
   analyticsAdminToken: config.analyticsAdminToken,

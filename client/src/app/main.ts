@@ -42,6 +42,8 @@ import {
 } from "./formHelpers";
 import { islandSilhouette } from "./silhouette";
 import { bindTutorialUi, hideTutorial, refreshTutorial } from "./tutorial";
+import { applyOAuthSession, beginOAuth, confirmOAuthLink, consumeOAuthFragment, oauthProviders } from "./oauth";
+import type { OAuthProvider } from "@buhta/shared/oauth";
 import {
   BUILDING_DEFS,
   BUILDING_KINDS,
@@ -293,9 +295,9 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
         <div class="oauth">
           <div class="oauth__divider"><span>${t("main.027")}</span></div>
           <div class="oauth__row">
-            <button type="button" class="oauth__btn" disabled title="${t("main.028")}">${ICON_VK}<span>VK ID</span></button>
-            <button type="button" class="oauth__btn" disabled title="${t("main.028")}">${ICON_YANDEX}<span>${t("main.029")}</span></button>
-            <button type="button" class="oauth__btn" disabled title="${t("main.028")}">${ICON_GOOGLE}<span>Google</span></button>
+            <button type="button" class="oauth__btn" data-oauth="vk" disabled title="${t("main.028")}">${ICON_VK}<span>VK ID</span></button>
+            <button type="button" class="oauth__btn" data-oauth="yandex" disabled title="${t("main.028")}">${ICON_YANDEX}<span>${t("main.029")}</span></button>
+            <button type="button" class="oauth__btn" data-oauth="google" disabled title="${t("main.028")}">${ICON_GOOGLE}<span>Google</span></button>
           </div>
         </div>
 
@@ -313,6 +315,7 @@ function showAuth(mode: "register" | "login" = "register", notice = ""): void {
 
   bindPasswordToggle(ui);
   bindCapsLock(ui);
+  void enableOAuthButtons();
 
   (document.querySelector("[data-mode]") as HTMLButtonElement | null)?.addEventListener("click", (e) => {
     const next = (e.currentTarget as HTMLButtonElement).dataset.mode as "register" | "login";
@@ -2599,6 +2602,105 @@ function bindLogout(): void {
   };
 }
 
+/**
+ * Включить кнопки тех провайдеров, для которых на сервере заданы ключи.
+ * Остальные остаются неактивными с подсказкой «Появится позже» — так честнее,
+ * чем кнопка, ведущая на 404.
+ */
+async function enableOAuthButtons(): Promise<void> {
+  const providers = await oauthProviders();
+  ui.querySelectorAll<HTMLButtonElement>("[data-oauth]").forEach((button) => {
+    const provider = button.dataset.oauth as OAuthProvider;
+    if (!providers.includes(provider)) return;
+    button.disabled = false;
+    button.removeAttribute("title");
+    button.onclick = () => beginOAuth(provider);
+  });
+}
+
+/** Текст ошибки возврата от провайдера. */
+function oauthErrorText(reason: string | undefined): string {
+  if (reason === "oauth_denied") return t("oauth.err.denied");
+  if (reason === "provider_disabled") return t("oauth.err.disabled");
+  if (reason === "oauth_state_invalid" || reason === "link_expired") return t("oauth.err.expired");
+  return t("oauth.err.failed");
+}
+
+/**
+ * Аккаунт с такой почтой уже существует. Не входим автоматически: пароль докажет,
+ * что это тот же человек, а не владелец чужой почты у провайдера.
+ */
+function showOAuthLink(linkToken: string, email: string): void {
+  const theme = readTheme();
+  applyTheme(theme);
+  if (theme === "window") showcaseScene();
+  else canvas.hidden = true;
+
+  ui.innerHTML = `
+    <section class="auth">
+      <div class="auth__panel">
+        <button type="button" class="back" id="back">${ICON_BACK}<span>${t("main.039")}</span></button>
+        <h1 class="auth__title">${t("oauth.link_title")}</h1>
+        <p class="auth__sub">${esc(t("oauth.link_sub", { email }))}</p>
+        <form id="linkForm" class="form" novalidate>
+          <div class="field" data-field="password">
+            <label for="password">${t("main.012")}</label>
+            <div class="input-wrap">
+              <span class="input-icon">${ICON_LOCK}</span>
+              <input id="password" name="password" type="password" required maxlength="200"
+                autocomplete="current-password" placeholder="${t("main.015")}" data-password>
+              <button type="button" class="reveal" data-reveal aria-label="${t("main.015")}" aria-pressed="false">${ICON_EYE}</button>
+            </div>
+            <p class="field__note" data-caps hidden>${t("main.017")}</p>
+          </div>
+          <button type="submit" class="primary" id="submitBtn">
+            <span class="primary__label">${t("oauth.link_action")}</span>
+            <span class="spinner" aria-hidden="true"></span>
+          </button>
+        </form>
+        <p class="error" id="err"></p>
+      </div>
+    </section>`;
+
+  bindPasswordToggle(ui);
+  bindCapsLock(ui);
+
+  (document.getElementById("back") as HTMLButtonElement).onclick = () => showAuth("login");
+
+  const form = document.getElementById("linkForm") as HTMLFormElement;
+  const submitBtn = document.getElementById("submitBtn") as HTMLButtonElement;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const password = String(new FormData(form).get("password") ?? "");
+    setError("");
+    if (!password) {
+      setError(t("main.014"), "password");
+      return;
+    }
+    submitBtn.classList.add("is-busy");
+    submitBtn.disabled = true;
+    try {
+      const tokens = await confirmOAuthLink(linkToken, password);
+      saveSession(tokens);
+      await enterAfterLogin();
+    } catch (err) {
+      setError(errorText(err), "password");
+      submitBtn.classList.remove("is-busy");
+      submitBtn.disabled = false;
+    }
+  };
+}
+
+/** Короткая плашка поверх игры: провайдер не передал почту, восстановление пароля недоступно. */
+function showOAuthNotice(text: string): void {
+  const note = document.createElement("div");
+  note.className = "oauth-note";
+  note.textContent = text;
+  note.addEventListener("click", () => note.remove());
+  document.body.append(note);
+  setTimeout(() => note.remove(), 12000);
+}
+
 async function enterAfterLogin(): Promise<void> {
   const me = await authed<Me>("GET", "/auth/me");
   trackClientEvent("session_start");
@@ -2611,6 +2713,28 @@ async function enterAfterLogin(): Promise<void> {
 
 async function start(): Promise<void> {
   applyTheme(readTheme());
+
+  // Возврат от VK ID / Яндекса / Google (этап 1.2): результат приходит во фрагменте адреса.
+  const oauth = consumeOAuthFragment();
+  if (oauth?.status === "logged_in") {
+    applyOAuthSession(oauth);
+    try {
+      await enterAfterLogin();
+      if (oauth.needsEmail) showOAuthNotice(t("oauth.need_email"));
+    } catch {
+      clearSession();
+      showAuth("login", t("main.130"));
+    }
+    return;
+  }
+  if (oauth?.status === "link_required" && oauth.linkToken) {
+    showOAuthLink(oauth.linkToken, oauth.email ?? "");
+    return;
+  }
+  if (oauth?.status === "error") {
+    showAuth("login", oauthErrorText(oauth.reason));
+    return;
+  }
 
   const resetToken = new URLSearchParams(location.search).get("reset");
   if (resetToken) {

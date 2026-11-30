@@ -1,3 +1,6 @@
+import { loadOAuthClients, type OAuthClient } from "./oauth/providers";
+import type { OAuthProvider } from "@buhta/shared/oauth";
+
 export interface Config {
   port: number;
   databaseUrl: string;
@@ -7,6 +10,13 @@ export interface Config {
   smtp: { host: string; port: number; user?: string; pass?: string; from: string } | null;
   mailFrom: string;
   webOrigin: string;
+  /** Внешний адрес сервера. Из него строятся redirect_uri для OAuth-провайдеров. */
+  publicUrl: string;
+  /**
+   * Включённые внешние входы (этап 1.2). Провайдер попадает сюда, только если заданы
+   * OAUTH_<PROVIDER>_CLIENT_ID и OAUTH_<PROVIDER>_CLIENT_SECRET. Остальные просто выключены.
+   */
+  oauthClients: Partial<Record<OAuthProvider, OAuthClient>>;
   /** Уровень логов pino: trace/debug/info/warn/error/silent. */
   logLevel: string;
   /** Токен для /metrics. Не задан — эндпоинт открыт (только для локальной разработки). */
@@ -46,6 +56,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const webOrigin = env.WEB_ORIGIN ?? "http://localhost:5173";
+  const publicUrl = (env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/+$/, "");
 
   const logLevel = env.LOG_LEVEL ?? "info";
   const LOG_LEVELS = ["trace", "debug", "info", "warn", "error", "fatal", "silent"];
@@ -67,6 +78,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     smtp,
     mailFrom,
     webOrigin,
+    publicUrl,
+    oauthClients: loadOAuthClients(env, publicUrl),
     logLevel,
     metricsToken,
     analyticsAdminToken,
