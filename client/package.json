@@ -9,11 +9,11 @@
     "preview": "vite preview --port 4176 --strictPort"
   },
   "dependencies": {
-    "@babylonjs/core": "^9.34.0",
-    "@babylonjs/materials": "^9.34.0",
+    "@babylonjs/core": "^9.38.0",
+    "@babylonjs/materials": "^9.38.0",
     "@buhta/shared": "*"
   },
   "devDependencies": {
-    "vite": "^8.3.6"
+    "vite": "^8.4.0"
   }
 }
