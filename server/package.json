@@ -12,25 +12,25 @@
   },
   "dependencies": {
     "@buhta/shared": "*",
-    "@fastify/cors": "^11.4.1",
-    "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.57.2",
-    "@opentelemetry/sdk-node": "^0.57.2",
+    "@fastify/cors": "^11.4.3",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
     "@sentry/node": "^10.78.0",
-    "argon2": "^0.45.2",
-    "drizzle-orm": "^0.44.5",
-    "fastify": "^5.6.0",
+    "argon2": "^0.45.3",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.10",
     "ioredis": "^5.8.0",
-    "jose": "^6.2.15",
-    "nodemailer": "^10.3.1",
+    "jose": "^6.3.1",
+    "nodemailer": "^10.6.7",
     "pg": "^8.16.3",
     "prom-client": "^15.1.3"
   },
   "devDependencies": {
-    "@types/node": "^22.20.5",
+    "@types/node": "^22.20.8",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.15.5",
     "drizzle-kit": "^0.31.5",
-    "tsx": "^4.20.6"
+    "tsx": "^4.23.16"
   }
 }
